@@ -15,11 +15,11 @@ func main() {
 	log.Print("=== Custom Table Names Example ===\n\n")
 
 	// Connect to database
-	db, err := database.Connect(ctx)
+	qb, err := database.Connect(ctx)
 	if err != nil {
 		log.Fatalf("Failed to connect: %v", err)
 	}
-	defer db.Close()
+	defer qb.Close()
 
 	log.Print("✅ Connected to database\n\n")
 
@@ -32,7 +32,6 @@ func main() {
 	log.Println()
 
 	// Create query builder
-	qb := builder.New(db)
 
 	// Example 1: Insert user into custom_users_table
 	log.Println("--- Example 1: INSERT into custom_users_table ---")

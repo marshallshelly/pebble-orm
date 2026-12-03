@@ -18,10 +18,10 @@ go run cmd/transactions/main.go
 
 ## What it shows
 
-- `qb.Begin(ctx)` + `defer tx.Rollback()` as the safety net — rollback is a no-op after a successful `Commit`
-- `TxInsert` / `TxSelect` / `TxUpdate` / `TxDelete` — the transaction-scoped builders (note: no `ctx` on their exec methods; the transaction carries it)
+- `db.Begin(ctx)` + `defer tx.Rollback(ctx)` as the safety net — rollback is a no-op after a successful `Commit`
+- The same `Select` / `Insert` / `Update` / `Delete` builders, given the `pgx.Tx` instead of the pool
 - `ForUpdate()` row locking to make the balance check + update race-free
-- `Savepoint` / `RollbackToSavepoint` / `ReleaseSavepoint` for partial rollback inside one transaction
+- Savepoints for partial rollback inside one transaction: `tx.Begin(ctx)` inside a transaction is a savepoint
 - Verification queries after each scenario, so you see the rollback actually happened
 
 ## The money transfer
@@ -29,16 +29,16 @@ go run cmd/transactions/main.go
 The whole point of transactions in one function: lock both rows, check the balance, apply both updates, commit — or any error unwinds everything via the deferred rollback.
 
 ```go
-tx, err := qb.Begin(ctx)
+tx, err := db.Begin(ctx)
 if err != nil {
     return err
 }
-defer tx.Rollback()
+defer tx.Rollback(ctx)
 
-from, err := builder.TxSelect[models.Account](tx).
+from, err := builder.Select[models.Account](tx).
     Where(builder.Eq("id", fromAccountID)).
     ForUpdate().        // locks the row until commit
-    First()
+    First(ctx)
 if err != nil {
     return err
 }
@@ -47,13 +47,13 @@ if from.Balance < transferAmount {
     return fmt.Errorf("insufficient balance")
 }
 
-_, err = builder.TxUpdate[models.Account](tx).
+_, err = builder.Update[models.Account](tx).
     Set("balance", from.Balance-transferAmount).
     Where(builder.Eq("id", fromAccountID)).
-    Exec()
+    Exec(ctx)
 // ... mirror update on the destination account ...
 
-return tx.Commit()
+return tx.Commit(ctx)
 ```
 
 ## Savepoints
@@ -61,19 +61,19 @@ return tx.Commit()
 Undo part of a transaction without losing the rest:
 
 ```go
-tx, _ := qb.Begin(ctx)
-defer tx.Rollback()
+tx, _ := db.Begin(ctx)
+defer tx.Rollback(ctx)
 
-builder.TxInsert[models.Account](tx).Values(account1).ExecReturning() // kept
+builder.Insert[models.Account](tx).Values(account1).ExecReturning(ctx) // kept
 
-tx.Savepoint("before_second_account")
-builder.TxInsert[models.Account](tx).Values(account2).ExecReturning() // undone
-tx.RollbackToSavepoint("before_second_account")
+savepoint, _ := tx.Begin(ctx)
+builder.Insert[models.Account](savepoint).Values(account2).ExecReturning(ctx) // undone
+savepoint.Rollback(ctx)
 
-tx.Commit() // account1 persists, account2 never existed
+tx.Commit(ctx) // account1 persists, account2 never existed
 ```
 
-`Preload` works on `TxSelect` too — eager loading runs through the same transaction connection.
+`Preload` works inside a transaction too: eager loading runs through the same connection.
 
 <details>
 <summary><strong>Expected output (excerpt)</strong></summary>

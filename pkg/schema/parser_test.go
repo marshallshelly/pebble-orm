@@ -20,10 +20,9 @@ type TestProduct struct {
 }
 
 func TestParser_Parse(t *testing.T) {
-	parser := NewParser()
 
 	t.Run("basic struct parsing", func(t *testing.T) {
-		table, err := parser.Parse(reflect.TypeFor[TestUser]())
+		table, err := Parse(reflect.TypeFor[TestUser]())
 		if err != nil {
 			t.Fatalf("Parse failed: %v", err)
 		}
@@ -46,7 +45,7 @@ func TestParser_Parse(t *testing.T) {
 	})
 
 	t.Run("column metadata", func(t *testing.T) {
-		table, err := parser.Parse(reflect.TypeFor[TestUser]())
+		table, err := Parse(reflect.TypeFor[TestUser]())
 		if err != nil {
 			t.Fatalf("Parse failed: %v", err)
 		}
@@ -115,7 +114,7 @@ func TestParser_Parse(t *testing.T) {
 	})
 
 	t.Run("unique column without separate index", func(t *testing.T) {
-		table, err := parser.Parse(reflect.TypeFor[TestUser]())
+		table, err := Parse(reflect.TypeFor[TestUser]())
 		if err != nil {
 			t.Fatalf("Parse failed: %v", err)
 		}
@@ -138,20 +137,9 @@ func TestParser_Parse(t *testing.T) {
 			t.Error("email column should be marked as unique")
 		}
 	})
-
-	t.Run("cache test", func(t *testing.T) {
-		table1, _ := parser.Parse(reflect.TypeFor[TestUser]())
-		table2, _ := parser.Parse(reflect.TypeFor[TestUser]())
-
-		if table1 != table2 {
-			t.Error("expected cached result to be the same instance")
-		}
-	})
 }
 
 func TestParseTag(t *testing.T) {
-	parser := NewParser()
-
 	tests := []struct {
 		name     string
 		tag      string
@@ -214,7 +202,7 @@ func TestParseTag(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result, err := parser.parseTag(tt.tag)
+			result, err := ParseTag(tt.tag)
 			if (err != nil) != tt.wantErr {
 				t.Errorf("parseTag() error = %v, wantErr %v", err, tt.wantErr)
 				return
@@ -307,7 +295,6 @@ func TestSplitTag(t *testing.T) {
 }
 
 func TestEnumParsing(t *testing.T) {
-	parser := NewParser()
 
 	type OrderStatus string
 
@@ -317,7 +304,7 @@ func TestEnumParsing(t *testing.T) {
 	}
 
 	t.Run("enum column parsing", func(t *testing.T) {
-		table, err := parser.Parse(reflect.TypeFor[TestOrder]())
+		table, err := Parse(reflect.TypeFor[TestOrder]())
 		if err != nil {
 			t.Fatalf("Parse failed: %v", err)
 		}
@@ -357,7 +344,7 @@ func TestEnumParsing(t *testing.T) {
 	})
 
 	t.Run("enum types collected at table level", func(t *testing.T) {
-		table, err := parser.Parse(reflect.TypeFor[TestOrder]())
+		table, err := Parse(reflect.TypeFor[TestOrder]())
 		if err != nil {
 			t.Fatalf("Parse failed: %v", err)
 		}
@@ -391,7 +378,7 @@ func TestEnumParsing(t *testing.T) {
 			PrevStatus    OrderStatus `po:"prev_status,enum(pending,active,completed)"`
 		}
 
-		table, err := parser.Parse(reflect.TypeFor[TestShipment]())
+		table, err := Parse(reflect.TypeFor[TestShipment]())
 		if err != nil {
 			t.Fatalf("Parse failed: %v", err)
 		}
@@ -416,8 +403,6 @@ func TestEnumParsing(t *testing.T) {
 }
 
 func TestGetSQLType_ArrayTypes(t *testing.T) {
-	parser := NewParser()
-
 	tests := []struct {
 		name     string
 		tag      string
@@ -433,7 +418,7 @@ func TestGetSQLType_ArrayTypes(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			opts, err := parser.parseTag(tt.tag)
+			opts, err := ParseTag(tt.tag)
 			if err != nil {
 				t.Fatalf("parseTag() error: %v", err)
 			}
@@ -446,7 +431,6 @@ func TestGetSQLType_ArrayTypes(t *testing.T) {
 }
 
 func TestParser_ArrayColumnType(t *testing.T) {
-	parser := NewParser()
 
 	type TestTeam struct {
 		ID        string    `po:"id,primaryKey,uuid,default(gen_random_uuid())"`
@@ -455,7 +439,7 @@ func TestParser_ArrayColumnType(t *testing.T) {
 		Languages *[]string `po:"languages_spoken,text[]"`
 	}
 
-	table, err := parser.Parse(reflect.TypeFor[TestTeam]())
+	table, err := Parse(reflect.TypeFor[TestTeam]())
 	if err != nil {
 		t.Fatalf("Parse failed: %v", err)
 	}

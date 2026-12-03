@@ -14,8 +14,7 @@ func TestGeneratedColumns(t *testing.T) {
 		HeightIn  float64 `po:"height_in,generated:height_cm / 2.54,stored"`
 	}
 
-	parser := NewParser()
-	table, err := parser.Parse(reflect.TypeFor[Person]())
+	table, err := Parse(reflect.TypeFor[Person]())
 	if err != nil {
 		t.Fatalf("Failed to parse struct: %v", err)
 	}
@@ -72,8 +71,7 @@ func TestGeneratedColumnVirtual(t *testing.T) {
 		PriceWithTax float64 `po:"price_with_tax,generated:price * tax_rate,virtual"`
 	}
 
-	parser := NewParser()
-	table, err := parser.Parse(reflect.TypeFor[Product]())
+	table, err := Parse(reflect.TypeFor[Product]())
 	if err != nil {
 		t.Fatalf("Failed to parse struct: %v", err)
 	}
@@ -98,8 +96,7 @@ func TestGeneratedColumnDefaultsToStored(t *testing.T) {
 		B int `po:"b,generated:a * 2"` // No explicit stored/virtual
 	}
 
-	parser := NewParser()
-	table, err := parser.Parse(reflect.TypeFor[Test]())
+	table, err := Parse(reflect.TypeFor[Test]())
 	if err != nil {
 		t.Fatalf("Failed to parse struct: %v", err)
 	}

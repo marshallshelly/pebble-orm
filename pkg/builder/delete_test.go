@@ -11,7 +11,7 @@ func TestDeleteQuery_ToSQL(t *testing.T) {
 		t.Fatalf("Failed to register model: %v", err)
 	}
 
-	db := New(nil)
+	db := DB(nil)
 
 	tests := []struct {
 		name       string
@@ -33,7 +33,7 @@ func TestDeleteQuery_ToSQL(t *testing.T) {
 			setupQuery: func() *DeleteQuery[TestUser] {
 				return Delete[TestUser](db).
 					Where(Eq("age", 25)).
-					And(Eq("name", "John"))
+					Where(Eq("name", "John"))
 			},
 			wantSQL:    "DELETE FROM test_user WHERE age = $1 AND name = $2",
 			wantArgLen: 2,
@@ -107,7 +107,7 @@ func TestDeleteQuery_Methods(t *testing.T) {
 		t.Fatalf("Failed to register model: %v", err)
 	}
 
-	db := New(nil)
+	db := DB(nil)
 
 	t.Run("Where method", func(t *testing.T) {
 		query := Delete[TestUser](db).Where(Eq("id", "123"))
@@ -120,7 +120,7 @@ func TestDeleteQuery_Methods(t *testing.T) {
 	t.Run("And method", func(t *testing.T) {
 		query := Delete[TestUser](db).
 			Where(Eq("age", 25)).
-			And(Eq("name", "John"))
+			Where(Eq("name", "John"))
 
 		if len(query.where) != 2 {
 			t.Errorf("Expected 2 where conditions, got %d", len(query.where))
@@ -156,7 +156,7 @@ func TestDeleteQuery_Methods(t *testing.T) {
 	t.Run("Chaining methods", func(t *testing.T) {
 		query := Delete[TestUser](db).
 			Where(Eq("status", "deleted")).
-			And(Lt("age", 18)).
+			Where(Lt("age", 18)).
 			Returning("id")
 
 		if len(query.where) != 2 {

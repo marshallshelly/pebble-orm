@@ -15,8 +15,7 @@ func TestIdentityColumnParsing(t *testing.T) {
 		Ref int `po:"ref,integer,serial"`                    // Legacy serial (for comparison)
 	}
 
-	parser := NewParser()
-	table, err := parser.Parse(reflect.TypeFor[TestModel]())
+	table, err := Parse(reflect.TypeFor[TestModel]())
 	if err != nil {
 		t.Fatalf("Failed to parse model: %v", err)
 	}
@@ -75,8 +74,7 @@ func TestIdentityAndSerialMutualExclusive(t *testing.T) {
 		ID int `po:"id,primaryKey,bigint,identity"`
 	}
 
-	parser := NewParser()
-	table, err := parser.Parse(reflect.TypeFor[TestModel]())
+	table, err := Parse(reflect.TypeFor[TestModel]())
 	if err != nil {
 		t.Fatalf("Failed to parse model: %v", err)
 	}
@@ -107,8 +105,7 @@ func TestIdentityColumnTypes(t *testing.T) {
 		BigID   int64 `po:"big_id,bigint,identity"`
 	}
 
-	parser := NewParser()
-	table, err := parser.Parse(reflect.TypeFor[TestModel]())
+	table, err := Parse(reflect.TypeFor[TestModel]())
 	if err != nil {
 		t.Fatalf("Failed to parse model: %v", err)
 	}

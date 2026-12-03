@@ -5,28 +5,22 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/marshallshelly/pebble-orm/examples/relationships/internal/models"
-	"github.com/marshallshelly/pebble-orm/pkg/runtime"
 )
 
-// Connect establishes a database connection and registers all models
-func Connect(ctx context.Context) (*runtime.DB, error) {
-	// Get connection string from environment or use default
+// Connect opens a connection pool and registers the models.
+func Connect(ctx context.Context) (*pgxpool.Pool, error) {
 	connStr := os.Getenv("DATABASE_URL")
 	if connStr == "" {
 		connStr = "postgres://localhost:5432/pebble_relationships?sslmode=disable"
 	}
-
-	// Register all models
 	if err := models.RegisterAll(); err != nil {
 		return nil, fmt.Errorf("failed to register models: %w", err)
 	}
-
-	// Connect to database
-	db, err := runtime.ConnectWithURL(ctx, connStr)
+	pool, err := pgxpool.New(ctx, connStr)
 	if err != nil {
-		return nil, fmt.Errorf("failed to connect to database: %w", err)
+		return nil, fmt.Errorf("connection failed: %w", err)
 	}
-
-	return db, nil
+	return pool, nil
 }

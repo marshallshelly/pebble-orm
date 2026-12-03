@@ -39,7 +39,7 @@ Start with `basic`, then wander wherever your schema hurts.
 | [relationships](relationships/) | All four relationship shapes (`belongsTo`, `hasOne`, `hasMany`, `manyToMany`) and eager loading with `Preload()` to kill N+1 queries |
 | [transactions](transactions/) | Begin/commit/rollback, savepoints, and multi-operation atomicity |
 | [migrations](migrations/) | The full pipeline: introspect a live DB, diff against your structs, generate `.up.sql`/`.down.sql`, apply with version tracking, roll back |
-| [postgresql](postgresql/) | JSONB storage and scanning, array columns (including `schema.StringArray` for PgBouncer), window functions, full-text search types, geometric types |
+| [postgresql](postgresql/) | JSONB storage and scanning, array columns (plain slices work behind PgBouncer too), window functions, full-text search types, geometric types |
 | [indexes](indexes/) | Every index type (btree, gin, gist, brin, hash) plus expression, partial, covering, and multicolumn indexes, operator classes, collations, and `CONCURRENTLY` |
 | [custom_table_names](custom_table_names/) | `// table_name:` directives, the snake_case fallback, and `pebble generate metadata` for compiled production builds |
 | [cascade_delete](cascade_delete/) | Foreign key referential actions: `CASCADE`, `SET NULL`, and `RESTRICT` |

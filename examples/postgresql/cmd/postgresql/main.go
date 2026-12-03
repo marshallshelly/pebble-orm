@@ -8,7 +8,6 @@ import (
 	"github.com/marshallshelly/pebble-orm/examples/postgresql/internal/database"
 	"github.com/marshallshelly/pebble-orm/examples/postgresql/internal/models"
 	"github.com/marshallshelly/pebble-orm/pkg/builder"
-	"github.com/marshallshelly/pebble-orm/pkg/schema"
 )
 
 func main() {
@@ -17,16 +16,15 @@ func main() {
 	log.Print("=== PostgreSQL Features Example ===\n\n")
 
 	// Connect to database
-	db, err := database.Connect(ctx)
+	qb, err := database.Connect(ctx)
 	if err != nil {
 		log.Fatalf("Failed to connect: %v", err)
 	}
-	defer db.Close()
+	defer qb.Close()
 
 	log.Print("✅ Connected to database\n\n")
 
 	// Create query builder
-	qb := builder.New(db)
 
 	// Example 1: JSONB Operations
 	fmt.Println("--- Example 1: JSONB (JSON Binary) ---")
@@ -56,12 +54,12 @@ func main() {
 	log.Println("  - Geometric Types: point, line, polygon")
 }
 
-func exampleJSONB(ctx context.Context, qb *builder.DB) {
+func exampleJSONB(ctx context.Context, qb builder.DB) {
 	// Create document with JSONB metadata
 	doc := models.Document{
 		Title:   "PostgreSQL Guide",
 		Content: "Complete guide to PostgreSQL features",
-		Metadata: schema.JSONB{
+		Metadata: map[string]any{
 			"author": "John Doe",
 			"tags":   []string{"database", "postgresql"},
 			"views":  1000,
@@ -91,7 +89,7 @@ func exampleJSONB(ctx context.Context, qb *builder.DB) {
 	fmt.Println("  Use: WHERE metadata->>'author' = 'John Doe'")
 }
 
-func exampleArrays(ctx context.Context, qb *builder.DB) {
+func exampleArrays(ctx context.Context, qb builder.DB) {
 	// Create document with tags array
 	doc := models.Document{
 		Title:   "Array Example",
@@ -125,14 +123,14 @@ func exampleArrays(ctx context.Context, qb *builder.DB) {
 	fmt.Printf("  Prices: %v\n", product.Prices)
 }
 
-func examplePgBouncerArrays(ctx context.Context, qb *builder.DB) {
-	// When using PgBouncer with transaction pooling, you need simple_protocol mode.
-	// In simple_protocol, PostgreSQL returns arrays as text like {Monday,Tuesday,Wednesday}
-	// which native Go slices cannot parse. Use schema.StringArray instead!
+func examplePgBouncerArrays(ctx context.Context, qb builder.DB) {
+	// Behind PgBouncer with transaction pooling you need simple_protocol mode,
+	// where arrays arrive as text like {Monday,Tuesday}. pgx decodes that itself,
+	// so a plain []string still works.
 
 	schedule := models.Schedule{
 		Name: "Work Week",
-		Days: schema.StringArray{"Monday", "Tuesday", "Wednesday", "Thursday", "Friday"},
+		Days: []string{"Monday", "Tuesday", "Wednesday", "Thursday", "Friday"},
 	}
 
 	result, err := builder.Insert[models.Schedule](qb).
@@ -152,15 +150,9 @@ func examplePgBouncerArrays(ctx context.Context, qb *builder.DB) {
 		fmt.Printf("  Days: %v\n", inserted.Days)
 	}
 
-	fmt.Println("\n  Available types for simple_protocol mode:")
-	fmt.Println("  • schema.StringArray  → text[], varchar[]")
-	fmt.Println("  • schema.Int32Array   → integer[]")
-	fmt.Println("  • schema.Int64Array   → bigint[]")
-	fmt.Println("  • schema.Float64Array → double precision[]")
-	fmt.Println("  • schema.BoolArray    → boolean[]")
 }
 
-func exampleFullTextSearch(ctx context.Context, qb *builder.DB) {
+func exampleFullTextSearch(ctx context.Context, qb builder.DB) {
 	fmt.Println("✅ Full-text search uses tsvector and tsquery")
 	fmt.Println("  Example SQL:")
 	fmt.Println("  UPDATE documents SET search_vec = to_tsvector(content)")
@@ -168,7 +160,7 @@ func exampleFullTextSearch(ctx context.Context, qb *builder.DB) {
 	fmt.Println("  Note: Use raw SQL or builder.Raw() for FTS queries")
 }
 
-func exampleGeometric(ctx context.Context, qb *builder.DB) {
+func exampleGeometric(ctx context.Context, qb builder.DB) {
 	location := models.Location{
 		Name:   "San Francisco",
 		Coords: "(37.7749,-122.4194)", // Point format

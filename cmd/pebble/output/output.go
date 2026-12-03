@@ -59,12 +59,6 @@ func Muted(format string, args ...any) {
 	fmt.Println()
 }
 
-// Primary prints a primary message
-func Primary(format string, args ...any) {
-	fmt.Print(paint(primaryStyle, fmt.Sprintf(format, args...)))
-	fmt.Println()
-}
-
 // Section prints a section header
 func Section(title string) {
 	fmt.Println()

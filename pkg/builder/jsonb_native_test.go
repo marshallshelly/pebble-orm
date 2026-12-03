@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/marshallshelly/pebble-orm/pkg/registry"
-	"github.com/marshallshelly/pebble-orm/pkg/runtime"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/modules/postgres"
 	"github.com/testcontainers/testcontainers-go/wait"
@@ -42,7 +42,7 @@ type DocumentWithJSONBMap struct {
 }
 
 // Helper to setup test DB
-func setupJSONBTestDB(t *testing.T) (*postgres.PostgresContainer, *runtime.DB, func()) {
+func setupJSONBTestDB(t *testing.T) (*postgres.PostgresContainer, *pgxpool.Pool, func()) {
 	ctx := context.Background()
 
 	pgContainer, err := postgres.Run(ctx,
@@ -64,7 +64,7 @@ func setupJSONBTestDB(t *testing.T) (*postgres.PostgresContainer, *runtime.DB, f
 		t.Fatalf("failed to get connection string: %v", err)
 	}
 
-	runtimeDB, err := runtime.ConnectWithURL(ctx, connStr)
+	runtimeDB, err := pgxpool.New(ctx, connStr)
 	if err != nil {
 		t.Fatalf("failed to connect to database: %v", err)
 	}
@@ -85,12 +85,12 @@ func TestJSONBNativeStructScanning(t *testing.T) {
 
 	ctx := context.Background()
 
-	// Register the model
-	reg := registry.NewRegistry()
-	reg.Register(DocumentWithNativeJSONB{})
+	if err := registry.Register(DocumentWithNativeJSONB{}); err != nil {
+		t.Fatal(err)
+	}
 
 	// Create table
-	_, err := runtimeDB.Pool().Exec(ctx, `
+	_, err := runtimeDB.Exec(ctx, `
 		CREATE TABLE document_with_native_jsonb (
 			id SERIAL PRIMARY KEY,
 			title VARCHAR(255) NOT NULL,
@@ -101,7 +101,7 @@ func TestJSONBNativeStructScanning(t *testing.T) {
 		t.Fatalf("failed to create table: %v", err)
 	}
 
-	db := New(runtimeDB)
+	db := runtimeDB
 
 	// Test 1: Insert and retrieve a document with JSONB struct
 	t.Run("insert and select JSONB struct", func(t *testing.T) {
@@ -171,7 +171,7 @@ func TestJSONBNativeStructScanning(t *testing.T) {
 
 	// Test 2: NULL JSONB handling
 	t.Run("handle NULL JSONB", func(t *testing.T) {
-		_, err := runtimeDB.Pool().Exec(ctx,
+		_, err := runtimeDB.Exec(ctx,
 			"INSERT INTO document_with_native_jsonb (title, metadata) VALUES ($1, NULL)",
 			"Document with NULL metadata")
 		if err != nil {
@@ -203,12 +203,12 @@ func TestJSONBNativeSliceScanning(t *testing.T) {
 
 	ctx := context.Background()
 
-	// Register the model
-	reg := registry.NewRegistry()
-	reg.Register(DocumentWithJSONBSlice{})
+	if err := registry.Register(DocumentWithJSONBSlice{}); err != nil {
+		t.Fatal(err)
+	}
 
 	// Create table
-	_, err := runtimeDB.Pool().Exec(ctx, `
+	_, err := runtimeDB.Exec(ctx, `
 		CREATE TABLE document_with_jsonb_slice (
 			id SERIAL PRIMARY KEY,
 			title VARCHAR(255) NOT NULL,
@@ -219,7 +219,7 @@ func TestJSONBNativeSliceScanning(t *testing.T) {
 		t.Fatalf("failed to create table: %v", err)
 	}
 
-	db := New(runtimeDB)
+	db := runtimeDB
 
 	t.Run("insert and select JSONB array", func(t *testing.T) {
 		doc := DocumentWithJSONBSlice{
@@ -272,12 +272,12 @@ func TestJSONBNativeMapScanning(t *testing.T) {
 
 	ctx := context.Background()
 
-	// Register the model
-	reg := registry.NewRegistry()
-	reg.Register(DocumentWithJSONBMap{})
+	if err := registry.Register(DocumentWithJSONBMap{}); err != nil {
+		t.Fatal(err)
+	}
 
 	// Create table
-	_, err := runtimeDB.Pool().Exec(ctx, `
+	_, err := runtimeDB.Exec(ctx, `
 		CREATE TABLE document_with_jsonb_map (
 			id SERIAL PRIMARY KEY,
 			title VARCHAR(255) NOT NULL,
@@ -288,7 +288,7 @@ func TestJSONBNativeMapScanning(t *testing.T) {
 		t.Fatalf("failed to create table: %v", err)
 	}
 
-	db := New(runtimeDB)
+	db := runtimeDB
 
 	t.Run("insert and select JSONB map", func(t *testing.T) {
 		doc := DocumentWithJSONBMap{
@@ -368,12 +368,12 @@ func TestJSONBNativeCustomTypeAlias(t *testing.T) {
 
 	ctx := context.Background()
 
-	// Register the model
-	reg := registry.NewRegistry()
-	reg.Register(ClientActivityGroupTest{})
+	if err := registry.Register(ClientActivityGroupTest{}); err != nil {
+		t.Fatal(err)
+	}
 
 	// Create table
-	_, err := runtimeDB.Pool().Exec(ctx, `
+	_, err := runtimeDB.Exec(ctx, `
 		CREATE TABLE client_activity_groups_test (
 			id SERIAL PRIMARY KEY,
 			client_id VARCHAR(100) NOT NULL,
@@ -386,7 +386,7 @@ func TestJSONBNativeCustomTypeAlias(t *testing.T) {
 		t.Fatalf("failed to create table: %v", err)
 	}
 
-	db := New(runtimeDB)
+	db := runtimeDB
 
 	t.Run("insert and select custom type alias without Value/Scan", func(t *testing.T) {
 		// This is the exact pattern used in wecare-server's create-client.go

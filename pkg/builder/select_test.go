@@ -4,7 +4,6 @@ import (
 	"testing"
 
 	"github.com/marshallshelly/pebble-orm/pkg/registry"
-	"github.com/marshallshelly/pebble-orm/pkg/runtime"
 )
 
 type TestUser struct {
@@ -20,7 +19,7 @@ func TestSelectQuery_ToSQL(t *testing.T) {
 		t.Fatalf("Failed to register model: %v", err)
 	}
 
-	db := New(nil) // Nil runtime DB for SQL generation tests
+	db := DB(nil)
 
 	tests := []struct {
 		name       string
@@ -58,7 +57,7 @@ func TestSelectQuery_ToSQL(t *testing.T) {
 			setupQuery: func() *SelectQuery[TestUser] {
 				return Select[TestUser](db).
 					Where(Eq("age", 25)).
-					And(Eq("name", "John"))
+					Where(Eq("name", "John"))
 			},
 			wantSQL:    "SELECT * FROM test_user WHERE age = $1 AND name = $2",
 			wantArgLen: 2,
@@ -158,7 +157,7 @@ func TestSelectQuery_ToSQL(t *testing.T) {
 				return Select[TestUser](db).
 					Columns("id", "name", "email").
 					Where(Gt("age", 18)).
-					And(Like("email", "%@example.com")).
+					Where(Like("email", "%@example.com")).
 					OrderByDesc("age").
 					Limit(50).
 					Offset(100)
@@ -196,7 +195,7 @@ func TestSelectQuery_Methods(t *testing.T) {
 		t.Fatalf("Failed to register model: %v", err)
 	}
 
-	db := New(nil)
+	db := DB(nil)
 
 	t.Run("Columns method", func(t *testing.T) {
 		query := Select[TestUser](db).Columns("id", "name", "email")
@@ -267,7 +266,7 @@ func TestSelectQuery_Joins(t *testing.T) {
 		t.Fatalf("Failed to register model: %v", err)
 	}
 
-	db := New(nil)
+	db := DB(nil)
 
 	t.Run("InnerJoin", func(t *testing.T) {
 		query := Select[TestUser](db).InnerJoin("posts", "posts.user_id = test_user.id")
@@ -314,7 +313,7 @@ func TestDB_Select(t *testing.T) {
 	}
 
 	t.Run("creates SelectQuery", func(t *testing.T) {
-		db := New(&runtime.DB{})
+		db := DB(nil)
 		query := Select[TestUser](db)
 
 		if query == nil {

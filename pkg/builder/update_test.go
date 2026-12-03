@@ -11,7 +11,7 @@ func TestUpdateQuery_ToSQL(t *testing.T) {
 		t.Fatalf("Failed to register model: %v", err)
 	}
 
-	db := New(nil)
+	db := DB(nil)
 
 	tests := []struct {
 		name       string
@@ -79,7 +79,7 @@ func TestUpdateQuery_ToSQL(t *testing.T) {
 				return Update[TestUser](db).
 					Set("name", "Updated").
 					Where(Gt("age", 18)).
-					And(Like("email", "%@example.com"))
+					Where(Like("email", "%@example.com"))
 			},
 			wantSQL:    "UPDATE test_user SET name = $1 WHERE age > $2 AND email LIKE $3",
 			wantArgLen: 3,
@@ -122,7 +122,7 @@ func TestUpdateQuery_Methods(t *testing.T) {
 		t.Fatalf("Failed to register model: %v", err)
 	}
 
-	db := New(nil)
+	db := DB(nil)
 
 	t.Run("Set method", func(t *testing.T) {
 		query := Update[TestUser](db).Set("name", "John")
@@ -166,7 +166,7 @@ func TestUpdateQuery_Methods(t *testing.T) {
 	t.Run("And method", func(t *testing.T) {
 		query := Update[TestUser](db).
 			Where(Eq("age", 25)).
-			And(Eq("name", "John"))
+			Where(Eq("name", "John"))
 
 		if len(query.where) != 2 {
 			t.Errorf("Expected 2 where conditions, got %d", len(query.where))

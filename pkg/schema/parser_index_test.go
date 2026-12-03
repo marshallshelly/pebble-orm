@@ -13,8 +13,7 @@ func TestParseColumnIndex_Simple(t *testing.T) {
 		Email string `po:"email,varchar(255),notNull,index"`
 	}
 
-	parser := NewParser()
-	table, err := parser.Parse(reflect.TypeFor[TestModel]())
+	table, err := Parse(reflect.TypeFor[TestModel]())
 	if err != nil {
 		t.Fatalf("failed to parse: %v", err)
 	}
@@ -41,8 +40,7 @@ func TestParseColumnIndex_Named(t *testing.T) {
 		Email string `po:"email,varchar(255),notNull,index(idx_custom_email)"`
 	}
 
-	parser := NewParser()
-	table, err := parser.Parse(reflect.TypeFor[TestModel]())
+	table, err := Parse(reflect.TypeFor[TestModel]())
 	if err != nil {
 		t.Fatalf("failed to parse: %v", err)
 	}
@@ -63,8 +61,7 @@ func TestParseColumnIndex_WithType(t *testing.T) {
 		Tags []string `po:"tags,text[],index(idx_tags,gin)"`
 	}
 
-	parser := NewParser()
-	table, err := parser.Parse(reflect.TypeFor[TestModel]())
+	table, err := Parse(reflect.TypeFor[TestModel]())
 	if err != nil {
 		t.Fatalf("failed to parse: %v", err)
 	}
@@ -88,8 +85,7 @@ func TestParseColumnIndex_WithOrdering(t *testing.T) {
 		CreatedAt string `po:"created_at,timestamptz,notNull,index(idx_created,btree,desc)"`
 	}
 
-	parser := NewParser()
-	table, err := parser.Parse(reflect.TypeFor[TestModel]())
+	table, err := Parse(reflect.TypeFor[TestModel]())
 	if err != nil {
 		t.Fatalf("failed to parse: %v", err)
 	}
@@ -117,8 +113,7 @@ func TestParseColumnIndex_MultipleIndexes(t *testing.T) {
 		Username string `po:"username,varchar(100),notNull,index"`
 	}
 
-	parser := NewParser()
-	table, err := parser.Parse(reflect.TypeFor[TestModel]())
+	table, err := Parse(reflect.TypeFor[TestModel]())
 	if err != nil {
 		t.Fatalf("failed to parse: %v", err)
 	}

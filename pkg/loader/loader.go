@@ -15,18 +15,13 @@ import (
 	"github.com/marshallshelly/pebble-orm/pkg/schema"
 )
 
-// ModelRegistrar is an interface for registering table metadata
-type ModelRegistrar interface {
-	RegisterMetadata(table *schema.TableMetadata) error
-}
-
 // LoadModelsFromPath scans a file or directory for Go structs with pebble tags
-// and registers them using the provided registrar.
+// and passes each table to register.
 // Supports:
 // - Single .go file
 // - Directory (scans all .go files recursively)
 // - Custom table names from // table_name: comments
-func LoadModelsFromPath(path string, registrar ModelRegistrar) (int, error) {
+func LoadModelsFromPath(path string, register func(*schema.TableMetadata) error) (int, error) {
 	info, err := os.Stat(path)
 	if err != nil {
 		return 0, fmt.Errorf("failed to stat path: %w", err)
@@ -64,7 +59,7 @@ func LoadModelsFromPath(path string, registrar ModelRegistrar) (int, error) {
 	modelsRegistered := 0
 
 	for _, file := range filesToParse {
-		count, err := loadModelsFromFile(file, registrar)
+		count, err := loadModelsFromFile(file, register)
 		if err != nil {
 			return modelsRegistered, fmt.Errorf("failed to load models from %s: %w", file, err)
 		}
@@ -75,7 +70,7 @@ func LoadModelsFromPath(path string, registrar ModelRegistrar) (int, error) {
 }
 
 // loadModelsFromFile parses a single Go file and registers structs with pebble tags
-func loadModelsFromFile(filename string, registrar ModelRegistrar) (int, error) {
+func loadModelsFromFile(filename string, register func(*schema.TableMetadata) error) (int, error) {
 	fset := token.NewFileSet()
 	node, err := parser.ParseFile(fset, filename, nil, parser.ParseComments)
 	if err != nil {
@@ -157,7 +152,7 @@ func loadModelsFromFile(filename string, registrar ModelRegistrar) (int, error) 
 				}
 			}
 
-			if err := registrar.RegisterMetadata(table); err != nil {
+			if err := register(table); err != nil {
 				return modelsRegistered, fmt.Errorf("failed to register %s: %w", structName, err)
 			}
 
@@ -346,7 +341,7 @@ func astNullable(expr ast.Expr, imports sqlImports) bool {
 }
 
 // astInferPGType infers the PostgreSQL type for an AST type expression, matching
-// schema.DefaultTypeMapper for the common Go built-in and standard-library
+// schema.GoTypeToPostgreSQL for the common Go built-in and standard-library
 // types. Returns "" for named or unknown types (the shared BuildColumn then
 // falls back to the explicit tag type or text).
 func astInferPGType(expr ast.Expr) string {

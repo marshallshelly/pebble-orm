@@ -13,11 +13,11 @@ func main() {
 	ctx := context.Background()
 
 	// Initialize database connection
-	qb, cleanup, err := database.Initialize(ctx)
+	qb, err := database.Connect(ctx)
 	if err != nil {
 		log.Fatalf("Failed to initialize database: %v", err)
 	}
-	defer cleanup()
+	defer qb.Close()
 
 	log.Println("=== Pebble ORM Basic Examples ===")
 

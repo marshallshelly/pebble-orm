@@ -11,7 +11,7 @@ func TestInsertQuery_ToSQL(t *testing.T) {
 		t.Fatalf("Failed to register model: %v", err)
 	}
 
-	db := New(nil)
+	db := DB(nil)
 
 	tests := []struct {
 		name       string
@@ -113,7 +113,7 @@ func TestInsertQuery_Methods(t *testing.T) {
 		t.Fatalf("Failed to register model: %v", err)
 	}
 
-	db := New(nil)
+	db := DB(nil)
 
 	t.Run("Values method", func(t *testing.T) {
 		user := TestUser{Name: "John"}

@@ -8,18 +8,17 @@ import (
 	"github.com/marshallshelly/pebble-orm/examples/indexes/internal/database"
 	"github.com/marshallshelly/pebble-orm/examples/indexes/internal/models"
 	"github.com/marshallshelly/pebble-orm/pkg/builder"
-	"github.com/marshallshelly/pebble-orm/pkg/schema"
 )
 
 func main() {
 	ctx := context.Background()
 
 	// Initialize database connection
-	qb, cleanup, err := database.Initialize(ctx)
+	qb, err := database.Connect(ctx)
 	if err != nil {
 		log.Fatalf("Failed to initialize database: %v", err)
 	}
-	defer cleanup()
+	defer qb.Close()
 
 	log.Println("=== Pebble ORM Index Examples ===")
 
@@ -47,7 +46,7 @@ func main() {
 	// Query using indexed columns (name, sku, price, category, created_at)
 	products, err := builder.Select[models.Product](qb).
 		Where(builder.Eq(builder.Col[models.Product]("Category"), "Books")).
-		And(builder.Gte(builder.Col[models.Product]("Price"), 30.0)).
+		Where(builder.Gte(builder.Col[models.Product]("Price"), 30.0)).
 		OrderByDesc(builder.Col[models.Product]("CreatedAt")).
 		Limit(10).
 		All(ctx)
@@ -92,7 +91,7 @@ func main() {
 	// Query using partial index on premium users - idx_premium_users (WHERE subscription_tier = 'premium')
 	activeUsers, err := builder.Select[models.User](qb).
 		Where(builder.IsNull(builder.Col[models.User]("DeletedAt"))).
-		And(builder.Eq(builder.Col[models.User]("SubscriptionTier"), "premium")).
+		Where(builder.Eq(builder.Col[models.User]("SubscriptionTier"), "premium")).
 		All(ctx)
 	if err != nil {
 		log.Printf("Query failed: %v", err)
@@ -129,7 +128,7 @@ func main() {
 				builder.Col[models.Order]("CreatedAt"),
 			).
 			Where(builder.Eq(builder.Col[models.Order]("CustomerID"), insertedUsers[0].ID)).
-			And(builder.Eq(builder.Col[models.Order]("Status"), "pending")).
+			Where(builder.Eq(builder.Col[models.Order]("Status"), "pending")).
 			All(ctx)
 		if err != nil {
 			log.Printf("Query failed: %v", err)
@@ -145,7 +144,7 @@ func main() {
 			TenantID:  1,
 			UserID:    insertedUsers[0].ID,
 			EventType: "page_view",
-			Data: schema.JSONB{
+			Data: map[string]any{
 				"page":     "/products",
 				"duration": 45,
 			},
@@ -343,8 +342,8 @@ func main() {
 				builder.Col[models.Document]("UpdatedAt"),
 			).
 			Where(builder.Eq(builder.Col[models.Document]("OwnerID"), insertedUsers[0].ID)).
-			And(builder.Eq(builder.Col[models.Document]("Status"), "published")).
-			And(builder.IsNull(builder.Col[models.Document]("DeletedAt"))).
+			Where(builder.Eq(builder.Col[models.Document]("Status"), "published")).
+			Where(builder.IsNull(builder.Col[models.Document]("DeletedAt"))).
 			OrderByDesc(builder.Col[models.Document]("UpdatedAt")).
 			All(ctx)
 		if err != nil {
@@ -404,7 +403,7 @@ func main() {
 			EventType:      "page_view",
 			EventTimestamp: time.Now(),
 			Processed:      false,
-			Properties: schema.JSONB{
+			Properties: map[string]any{
 				"page":     "/dashboard",
 				"referrer": "https://example.com",
 			},

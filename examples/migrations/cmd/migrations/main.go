@@ -26,7 +26,7 @@ func main() {
 
 	// Example 1: Introspect current database schema
 	fmt.Println("--- Example 1: Schema Introspection ---")
-	introspector := migration.NewIntrospector(db.Pool())
+	introspector := migration.NewIntrospector(db)
 	dbSchema, err := introspector.IntrospectSchema(ctx)
 	if err != nil {
 		log.Printf("Introspection error: %v\n", err)

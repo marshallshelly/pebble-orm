@@ -75,7 +75,7 @@ func TestParserLoaderParity(t *testing.T) {
 		t.Fatal(err)
 	}
 	cap := &captureRegistrar{tables: map[string]*schema.TableMetadata{}}
-	if _, err := loader.LoadModelsFromPath(dir, cap); err != nil {
+	if _, err := loader.LoadModelsFromPath(dir, cap.RegisterMetadata); err != nil {
 		t.Fatalf("load: %v", err)
 	}
 	loaded := cap.tables["memberships"]

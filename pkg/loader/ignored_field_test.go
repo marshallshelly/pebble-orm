@@ -39,7 +39,7 @@ func loadSource(t *testing.T, source string) (*captureRegistrar, error) {
 		t.Fatal(err)
 	}
 	c := &captureRegistrar{tables: map[string]*schema.TableMetadata{}}
-	_, err := loader.LoadModelsFromPath(dir, c)
+	_, err := loader.LoadModelsFromPath(dir, c.RegisterMetadata)
 	return c, err
 }
 

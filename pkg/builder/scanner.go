@@ -130,7 +130,7 @@ func (s *rowScanner) plan(rows pgx.Rows, destValue reflect.Value) {
 }
 
 // arrayScanTarget scans an array column into the field's underlying slice
-// type (e.g. []string for schema.StringArray) so pgx decodes it natively in
+// type (e.g. []string for a named []string with its own Scan) so pgx decodes it natively in
 // both text and binary formats, then converts to the named field type.
 type arrayScanTarget struct {
 	field reflect.Value

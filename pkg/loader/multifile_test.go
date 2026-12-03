@@ -39,7 +39,7 @@ func TestImportsDoNotLeakAcrossFiles(t *testing.T) {
 	}
 
 	c := &tagCollector{}
-	if _, err := loader.LoadModelsFromPath(dir, c); err != nil {
+	if _, err := loader.LoadModelsFromPath(dir, c.RegisterMetadata); err != nil {
 		t.Fatalf("LoadModelsFromPath: %v", err)
 	}
 

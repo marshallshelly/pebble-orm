@@ -17,16 +17,15 @@ func main() {
 	log.Print("=== CASCADE DELETE & Foreign Key Actions Example ===\n\n")
 
 	// Connect to database
-	db, err := database.Connect(ctx)
+	qb, err := database.Connect(ctx)
 	if err != nil {
 		log.Fatalf("Failed to connect: %v", err)
 	}
-	defer db.Close()
+	defer qb.Close()
 
 	log.Print("✅ Connected to database\n\n")
 
 	// Create query builder
-	qb := builder.New(db)
 
 	// Example 1: CASCADE DELETE
 	fmt.Println("--- Example 1: CASCADE DELETE (Delete cascades to children) ---")
@@ -54,7 +53,7 @@ func main() {
 	log.Println("  - Database enforces these constraints automatically")
 }
 
-func example1CascadeDelete(ctx context.Context, qb *builder.DB) error {
+func example1CascadeDelete(ctx context.Context, qb builder.DB) error {
 	// Create a user
 	users, err := builder.Insert[models.User](qb).
 		Values(models.User{
@@ -147,7 +146,7 @@ func example1CascadeDelete(ctx context.Context, qb *builder.DB) error {
 	return nil
 }
 
-func example2SetNull(ctx context.Context, qb *builder.DB) error {
+func example2SetNull(ctx context.Context, qb builder.DB) error {
 	// Create two users
 	user1, err := builder.Insert[models.User](qb).
 		Values(models.User{
@@ -238,7 +237,7 @@ func example2SetNull(ctx context.Context, qb *builder.DB) error {
 	return nil
 }
 
-func example3Restrict(ctx context.Context, qb *builder.DB) error {
+func example3Restrict(ctx context.Context, qb builder.DB) error {
 	// Create a category
 	categories, err := builder.Insert[models.Category](qb).
 		Values(models.Category{

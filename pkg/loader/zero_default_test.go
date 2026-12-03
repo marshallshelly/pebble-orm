@@ -45,7 +45,7 @@ const zeroDefaultsSrc = "package models\n\nimport stdsql \"database/sql\"\n\n" +
 // inserted as its zero value; both model paths must report the same columns.
 func TestCheckZeroDefaults(t *testing.T) {
 	fromAST := loadOneTable(t, zeroDefaultsSrc)
-	fromReflect, err := schema.NewParser().Parse(reflect.TypeOf(ZeroDefaults{}))
+	fromReflect, err := schema.Parse(reflect.TypeOf(ZeroDefaults{}))
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
@@ -71,7 +71,7 @@ func TestCheckZeroDefaults(t *testing.T) {
 // A pointer field is still NOT NULL when its tag says notNull.
 func TestPointerKeepsNotNull(t *testing.T) {
 	fromAST := loadOneTable(t, zeroDefaultsSrc)
-	fromReflect, err := schema.NewParser().Parse(reflect.TypeOf(ZeroDefaults{}))
+	fromReflect, err := schema.Parse(reflect.TypeOf(ZeroDefaults{}))
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}

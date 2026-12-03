@@ -7,8 +7,7 @@ import (
 	"time"
 )
 
-func TestTypeMapper_GoTypeToPostgreSQL(t *testing.T) {
-	tm := NewTypeMapper()
+func TestGoTypeToPostgreSQL(t *testing.T) {
 
 	tests := []struct {
 		name     string
@@ -55,26 +54,11 @@ func TestTypeMapper_GoTypeToPostgreSQL(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result := tm.GoTypeToPostgreSQL(tt.goType)
+			result := GoTypeToPostgreSQL(tt.goType)
 			if result != tt.expected {
 				t.Errorf("GoTypeToPostgreSQL(%s) = %s, want %s", tt.name, result, tt.expected)
 			}
 		})
-	}
-}
-
-func TestTypeMapper_CustomMappings(t *testing.T) {
-	tm := NewTypeMapper()
-
-	type CustomID string
-	customType := reflect.TypeFor[CustomID]()
-
-	// Register custom mapping
-	tm.RegisterType(customType, "uuid")
-
-	result := tm.GoTypeToPostgreSQL(customType)
-	if result != "uuid" {
-		t.Errorf("expected custom mapping to return 'uuid', got '%s'", result)
 	}
 }
 
@@ -107,55 +91,6 @@ func TestIsNullable(t *testing.T) {
 			result := IsNullable(tt.goType)
 			if result != tt.expected {
 				t.Errorf("IsNullable(%s) = %v, want %v", tt.name, result, tt.expected)
-			}
-		})
-	}
-}
-
-func TestParsePostgreSQLType(t *testing.T) {
-	tests := []struct {
-		name     string
-		typeStr  string
-		expected PostgreSQLType
-	}{
-		{
-			name:    "simple type",
-			typeStr: "text",
-			expected: PostgreSQLType{
-				Name: "text",
-			},
-		},
-		{
-			name:    "array type",
-			typeStr: "text[]",
-			expected: PostgreSQLType{
-				Name:     "text[]",
-				IsArray:  true,
-				BaseType: "text",
-			},
-		},
-		{
-			name:    "integer array",
-			typeStr: "integer[]",
-			expected: PostgreSQLType{
-				Name:     "integer[]",
-				IsArray:  true,
-				BaseType: "integer",
-			},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			result := ParsePostgreSQLType(tt.typeStr)
-			if result.Name != tt.expected.Name {
-				t.Errorf("Name: expected %s, got %s", tt.expected.Name, result.Name)
-			}
-			if result.IsArray != tt.expected.IsArray {
-				t.Errorf("IsArray: expected %v, got %v", tt.expected.IsArray, result.IsArray)
-			}
-			if result.BaseType != tt.expected.BaseType {
-				t.Errorf("BaseType: expected %s, got %s", tt.expected.BaseType, result.BaseType)
 			}
 		})
 	}

@@ -24,13 +24,6 @@ var (
 	sequential    bool
 )
 
-// globalRegistryWrapper wraps the global registry to implement loader.ModelRegistrar
-type globalRegistryWrapper struct{}
-
-func (globalRegistryWrapper) RegisterMetadata(table *schema.TableMetadata) error {
-	return registry.RegisterMetadata(table)
-}
-
 // generateCmd generates migration files
 var generateCmd = &cobra.Command{
 	Use:   "generate",
@@ -96,7 +89,7 @@ func runGenerate() error {
 	// Load models from file or directory specified in --models flag
 	output.Info("🔍 Scanning models from: %s", modelsPath)
 
-	_, err := loader.LoadModelsFromPath(modelsPath, globalRegistryWrapper{})
+	_, err := loader.LoadModelsFromPath(modelsPath, registry.RegisterMetadata)
 	if err != nil {
 		return fmt.Errorf("failed to load models: %w", err)
 	}

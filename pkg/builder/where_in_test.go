@@ -1,9 +1,8 @@
 package builder
 
 import (
+	"database/sql/driver"
 	"testing"
-
-	"github.com/marshallshelly/pebble-orm/pkg/schema"
 )
 
 func buildWhere(t *testing.T, conds ...Condition) (string, []interface{}) {
@@ -67,7 +66,7 @@ func TestInDoesNotExpandSingleValueSlices(t *testing.T) {
 		cond Condition
 	}{
 		{"[]byte is a bytea value", In("data", []byte("abc"))},
-		{"driver.Valuer declares its own encoding", In("tags", schema.StringArray{"a", "b"})},
+		{"driver.Valuer declares its own encoding", In("tags", valuerSlice{"a", "b"})},
 	}
 
 	for _, tt := range tests {
@@ -160,3 +159,8 @@ func TestInSubqueryIsUnaffectedByExpansion(t *testing.T) {
 		t.Errorf("args = %#v, want [true paid]", args)
 	}
 }
+
+// valuerSlice is a slice that encodes itself as one value.
+type valuerSlice []string
+
+func (valuerSlice) Value() (driver.Value, error) { return "{a,b}", nil }

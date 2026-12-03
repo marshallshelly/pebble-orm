@@ -51,7 +51,7 @@ func (q *InsertQuery[T]) Exec(ctx context.Context) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	return execWrite(ctx, q.db.db, sql, args, len(q.returning) > 0)
+	return execWrite(ctx, q.db, sql, args, len(q.returning) > 0)
 }
 
 // ExecReturning executes the INSERT and returns the inserted rows.
@@ -63,5 +63,5 @@ func (q *InsertQuery[T]) ExecReturning(ctx context.Context) ([]T, error) {
 	if err != nil {
 		return nil, err
 	}
-	return queryRows[T](ctx, q.db.db, q.table, sql, args, nil)
+	return queryRows[T](ctx, q.db, q.table, sql, args, nil)
 }

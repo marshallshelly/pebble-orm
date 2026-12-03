@@ -6,31 +6,9 @@ import (
 	"time"
 )
 
-// TypeMapper handles mapping between Go types and PostgreSQL types.
-type TypeMapper struct {
-	customMappings map[reflect.Type]string
-}
-
-// NewTypeMapper creates a new TypeMapper instance.
-func NewTypeMapper() *TypeMapper {
-	return &TypeMapper{
-		customMappings: make(map[reflect.Type]string),
-	}
-}
-
-// RegisterType registers a custom type mapping.
-func (tm *TypeMapper) RegisterType(goType reflect.Type, pgType string) {
-	tm.customMappings[goType] = pgType
-}
-
-// GoTypeToPostgreSQL maps a Go type to its PostgreSQL equivalent.
-// Returns empty string if custom type mapping should be used via tags.
-func (tm *TypeMapper) GoTypeToPostgreSQL(t reflect.Type) string {
-	// Check custom mappings first
-	if pgType, ok := tm.customMappings[t]; ok {
-		return pgType
-	}
-
+// GoTypeToPostgreSQL maps a Go type to its PostgreSQL equivalent, or returns
+// "" when the tag must name the type.
+func GoTypeToPostgreSQL(t reflect.Type) string {
 	// Handle pointer types
 	if t.Kind() == reflect.Pointer {
 		t = t.Elem()
@@ -68,7 +46,7 @@ func (tm *TypeMapper) GoTypeToPostgreSQL(t reflect.Type) string {
 			return "bytea"
 		}
 		// Array types
-		elemType := tm.GoTypeToPostgreSQL(t.Elem())
+		elemType := GoTypeToPostgreSQL(t.Elem())
 		if elemType != "" {
 			return elemType + "[]"
 		}
@@ -83,10 +61,6 @@ func (tm *TypeMapper) GoTypeToPostgreSQL(t reflect.Type) string {
 	switch t {
 	case reflect.TypeFor[time.Time]():
 		return "timestamp with time zone"
-	case reflect.TypeFor[JSONB]():
-		return "jsonb"
-	case reflect.TypeFor[JSONBArray]():
-		return "jsonb"
 	case reflect.TypeFor[sql.NullString]():
 		return "text"
 	case reflect.TypeFor[sql.NullInt64]():
@@ -125,31 +99,3 @@ func IsNullable(t reflect.Type) bool {
 
 	return false
 }
-
-// PostgreSQLType represents a PostgreSQL data type with its properties.
-type PostgreSQLType struct {
-	Name     string
-	Size     int // For varchar(n), numeric(p,s) precision
-	Scale    int // For numeric(p,s) scale
-	IsArray  bool
-	BaseType string // For array types
-}
-
-// ParsePostgreSQLType parses a PostgreSQL type string into structured data.
-func ParsePostgreSQLType(typeStr string) PostgreSQLType {
-	// This is a simplified parser. A full implementation would use regex or a proper parser.
-	pgType := PostgreSQLType{
-		Name: typeStr,
-	}
-
-	// Handle array types
-	if len(typeStr) > 2 && typeStr[len(typeStr)-2:] == "[]" {
-		pgType.IsArray = true
-		pgType.BaseType = typeStr[:len(typeStr)-2]
-	}
-
-	return pgType
-}
-
-// DefaultTypeMapper is the global type mapper instance.
-var DefaultTypeMapper = NewTypeMapper()

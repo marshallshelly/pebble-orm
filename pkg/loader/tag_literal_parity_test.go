@@ -25,7 +25,7 @@ func loadOneTable(t *testing.T, src string) *schema.TableMetadata {
 		t.Fatalf("write: %v", err)
 	}
 	c := &tagCollector{}
-	if _, err := loader.LoadModelsFromPath(dir, c); err != nil {
+	if _, err := loader.LoadModelsFromPath(dir, c.RegisterMetadata); err != nil {
 		t.Fatalf("LoadModelsFromPath: %v", err)
 	}
 	if len(c.tables) != 1 {
@@ -59,7 +59,7 @@ func TestParity_DoubleQuotedTagLiteral(t *testing.T) {
 
 	fromAST := loadOneTable(t, src)
 
-	fromReflect, err := schema.NewParser().Parse(reflect.TypeOf(DoubleQuoted{}))
+	fromReflect, err := schema.Parse(reflect.TypeOf(DoubleQuoted{}))
 	if err != nil {
 		t.Fatalf("reflection parse: %v", err)
 	}
@@ -97,7 +97,7 @@ func TestParity_AliasedSQLImportNullability(t *testing.T) {
 
 	fromAST := loadOneTable(t, src)
 
-	fromReflect, err := schema.NewParser().Parse(reflect.TypeOf(AliasedNull{}))
+	fromReflect, err := schema.Parse(reflect.TypeOf(AliasedNull{}))
 	if err != nil {
 		t.Fatalf("reflection parse: %v", err)
 	}
@@ -145,7 +145,7 @@ func TestParity_DotImportedSQLNullability(t *testing.T) {
 
 	fromAST := loadOneTable(t, src)
 
-	fromReflect, err := schema.NewParser().Parse(reflect.TypeOf(DotNull{}))
+	fromReflect, err := schema.Parse(reflect.TypeOf(DotNull{}))
 	if err != nil {
 		t.Fatalf("reflection parse: %v", err)
 	}
@@ -179,7 +179,7 @@ func TestParity_DotImportDoesNotMatchUserTypes(t *testing.T) {
 
 	fromAST := loadOneTable(t, src)
 
-	fromReflect, err := schema.NewParser().Parse(reflect.TypeOf(CollidingName{}))
+	fromReflect, err := schema.Parse(reflect.TypeOf(CollidingName{}))
 	if err != nil {
 		t.Fatalf("reflection parse: %v", err)
 	}
@@ -237,7 +237,7 @@ func TestParity_StructWithOnlyDoubleQuotedTags(t *testing.T) {
 		t.Fatal("no columns: the table would generate as CREATE TABLE x (), which Postgres accepts")
 	}
 
-	fromReflect, err := schema.NewParser().Parse(reflect.TypeOf(OnlyDoubleQuoted{}))
+	fromReflect, err := schema.Parse(reflect.TypeOf(OnlyDoubleQuoted{}))
 	if err != nil {
 		t.Fatalf("reflection parse: %v", err)
 	}

@@ -15,7 +15,7 @@ import (
 
 // relationshipLoader loads preloaded relationships for a result set.
 type relationshipLoader struct {
-	exec     queryExecutor
+	exec     DB
 	table    *schema.TableMetadata
 	preloads []string
 }

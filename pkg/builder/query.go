@@ -22,7 +22,7 @@ type Executable interface {
 
 // SelectQuery represents a SELECT query with type safety.
 type SelectQuery[T any] struct {
-	db        *DB
+	db        DB
 	table     *schema.TableMetadata
 	columns   []string
 	where     []Condition
@@ -39,7 +39,7 @@ type SelectQuery[T any] struct {
 
 // InsertQuery represents an INSERT query.
 type InsertQuery[T any] struct {
-	db         *DB
+	db         DB
 	table      *schema.TableMetadata
 	values     []T
 	returning  []string
@@ -48,7 +48,7 @@ type InsertQuery[T any] struct {
 
 // UpdateQuery represents an UPDATE query.
 type UpdateQuery[T any] struct {
-	db        *DB
+	db        DB
 	table     *schema.TableMetadata
 	sets      map[string]interface{}
 	where     []Condition
@@ -57,7 +57,7 @@ type UpdateQuery[T any] struct {
 
 // DeleteQuery represents a DELETE query.
 type DeleteQuery[T any] struct {
-	db        *DB
+	db        DB
 	table     *schema.TableMetadata
 	where     []Condition
 	returning []string

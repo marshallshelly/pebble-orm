@@ -399,11 +399,6 @@ func (e *Executor) ApplyAll(ctx context.Context, migrations []Migration, dryRun 
 	return nil
 }
 
-// RollbackLast rolls back the most recently applied migration.
-func (e *Executor) RollbackLast(ctx context.Context, migration Migration, dryRun bool) error {
-	return e.Rollback(ctx, migration, dryRun)
-}
-
 // RollbackTo rolls back all migrations after the specified version.
 func (e *Executor) RollbackTo(ctx context.Context, targetVersion string, migrations []Migration, dryRun bool) error {
 	// Get applied migrations

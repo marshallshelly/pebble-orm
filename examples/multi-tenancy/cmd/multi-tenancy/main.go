@@ -12,6 +12,7 @@ import (
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/fiber/v2/middleware/logger"
 	"github.com/gofiber/fiber/v2/middleware/recover"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/marshallshelly/pebble-orm/examples/multi-tenancy/internal/database"
 	"github.com/marshallshelly/pebble-orm/examples/multi-tenancy/internal/gdpr"
 	"github.com/marshallshelly/pebble-orm/examples/multi-tenancy/internal/models"
@@ -19,7 +20,7 @@ import (
 )
 
 type App struct {
-	db          *builder.DB
+	db          *pgxpool.Pool
 	gdprService *gdpr.Service
 }
 
@@ -27,13 +28,11 @@ func main() {
 	ctx := context.Background()
 
 	// Connect to database
-	db, err := database.Connect(ctx)
+	qb, err := database.Connect(ctx)
 	if err != nil {
 		log.Fatalf("Failed to connect to database: %v", err)
 	}
-	defer db.Close()
-
-	qb := builder.New(db)
+	defer qb.Close()
 
 	// Initialize app
 	app := &App{
@@ -164,7 +163,7 @@ func (app *App) getTenant(c *fiber.Ctx) error {
 
 	tenants, err := builder.Select[models.Tenant](app.db).
 		Where(builder.Eq("id", tenantID)).
-		And(builder.IsNull("deleted_at")).
+		Where(builder.IsNull("deleted_at")).
 		All(c.Context())
 
 	if err != nil {
@@ -267,8 +266,8 @@ func (app *App) getUser(c *fiber.Ctx) error {
 
 	users, err := builder.Select[models.User](app.db).
 		Where(builder.Eq("id", userID)).
-		And(builder.Eq("tenant_id", tenantID)).
-		And(builder.IsNull("deleted_at")).
+		Where(builder.Eq("tenant_id", tenantID)).
+		Where(builder.IsNull("deleted_at")).
 		All(c.Context())
 
 	if err != nil {
@@ -304,7 +303,7 @@ func (app *App) updateUser(c *fiber.Ctx) error {
 	// Get existing user for audit log
 	existingUsers, err := builder.Select[models.User](app.db).
 		Where(builder.Eq("id", userID)).
-		And(builder.Eq("tenant_id", tenantID)).
+		Where(builder.Eq("tenant_id", tenantID)).
 		All(c.Context())
 
 	if err != nil || len(existingUsers) == 0 {
@@ -315,8 +314,8 @@ func (app *App) updateUser(c *fiber.Ctx) error {
 	query := builder.Update[models.User](app.db).
 		Set("updated_by", updatedBy).
 		Where(builder.Eq("id", userID)).
-		And(builder.Eq("tenant_id", tenantID)).
-		And(builder.IsNull("deleted_at"))
+		Where(builder.Eq("tenant_id", tenantID)).
+		Where(builder.IsNull("deleted_at"))
 
 	changes := make(map[string]any)
 
@@ -347,7 +346,7 @@ func (app *App) updateUser(c *fiber.Ctx) error {
 	// Get updated user
 	users, _ := builder.Select[models.User](app.db).
 		Where(builder.Eq("id", userID)).
-		And(builder.Eq("tenant_id", tenantID)).
+		Where(builder.Eq("tenant_id", tenantID)).
 		All(c.Context())
 
 	return c.JSON(users[0])
@@ -390,7 +389,7 @@ func (app *App) getUserAuditLogs(c *fiber.Ctx) error {
 
 	logs, err := builder.Select[models.AuditLog](app.db).
 		Where(builder.Eq("user_id", userID)).
-		And(builder.Eq("tenant_id", tenantID)).
+		Where(builder.Eq("tenant_id", tenantID)).
 		OrderByDesc("created_at").
 		Limit(100).
 		All(c.Context())
@@ -453,7 +452,7 @@ func (app *App) getExportRequest(c *fiber.Ctx) error {
 
 	requests, err := builder.Select[models.DataExportRequest](app.db).
 		Where(builder.Eq("id", requestID)).
-		And(builder.Eq("tenant_id", tenantID)).
+		Where(builder.Eq("tenant_id", tenantID)).
 		All(c.Context())
 
 	if err != nil {
@@ -590,8 +589,8 @@ func (app *App) getDocument(c *fiber.Ctx) error {
 
 	documents, err := builder.Select[models.Document](app.db).
 		Where(builder.Eq("id", documentID)).
-		And(builder.Eq("tenant_id", tenantID)).
-		And(builder.IsNull("deleted_at")).
+		Where(builder.Eq("tenant_id", tenantID)).
+		Where(builder.IsNull("deleted_at")).
 		All(c.Context())
 
 	if err != nil {

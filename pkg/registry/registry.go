@@ -1,4 +1,5 @@
-// Package registry provides a central schema registry for table metadata.
+// Package registry holds the table metadata of every model, keyed by Go type
+// and by table name. Query builders register a model on first use.
 package registry
 
 import (
@@ -10,249 +11,99 @@ import (
 	"github.com/marshallshelly/pebble-orm/pkg/schema"
 )
 
-// Registry is a thread-safe registry for table metadata.
-type Registry struct {
+var (
 	mu     sync.RWMutex
-	parser *schema.Parser
-	tables map[reflect.Type]*schema.TableMetadata
-	names  map[string]*schema.TableMetadata
+	tables = map[reflect.Type]*schema.TableMetadata{}
+	names  = map[string]*schema.TableMetadata{}
+)
+
+func structType(t reflect.Type) reflect.Type {
+	for t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	return t
 }
 
-// NewRegistry creates a new Registry instance.
-func NewRegistry() *Registry {
-	return &Registry{
-		parser: schema.NewParser(),
-		tables: make(map[reflect.Type]*schema.TableMetadata),
-		names:  make(map[string]*schema.TableMetadata),
-	}
+// Register parses model's struct tags and stores the result. Registering a
+// type again does nothing.
+func Register(model any) error {
+	_, err := GetOrRegister(model)
+	return err
 }
 
-// Register registers a model type and extracts its metadata.
-func (r *Registry) Register(model any) error {
-	modelType := reflect.TypeOf(model)
-
-	// Dereference pointer
-	for modelType.Kind() == reflect.Pointer {
-		modelType = modelType.Elem()
-	}
-
-	if modelType.Kind() != reflect.Struct {
-		return fmt.Errorf("model must be a struct, got %s", modelType.Kind())
-	}
-
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	// Check if already registered
-	if _, ok := r.tables[modelType]; ok {
-		return nil // Already registered
-	}
-
-	// Parse the model
-	table, err := r.parser.Parse(modelType)
-	if err != nil {
-		return fmt.Errorf("failed to parse model %s: %w", modelType.Name(), err)
-	}
-
-	// Store in registry
-	r.tables[modelType] = table
-	r.names[table.Name] = table
-
-	return nil
-}
-
-// RegisterMetadata registers table metadata directly without requiring a Go type.
-// This is useful for CLI tools that parse source files and build metadata from AST.
-func (r *Registry) RegisterMetadata(table *schema.TableMetadata) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	// Check if already registered by name
-	if _, ok := r.names[table.Name]; ok {
-		return nil // Already registered
-	}
-
-	// Store in registry (use nil for GoType since we don't have the actual type)
-	if table.GoType != nil {
-		r.tables[table.GoType] = table
-	}
-	r.names[table.Name] = table
-
-	return nil
-}
-
-// Get retrieves TableMetadata by Go type.
-func (r *Registry) Get(modelType reflect.Type) (*schema.TableMetadata, error) {
-	// Dereference pointer
-	for modelType.Kind() == reflect.Pointer {
-		modelType = modelType.Elem()
-	}
-
-	r.mu.RLock()
-	table, ok := r.tables[modelType]
-	r.mu.RUnlock()
-
-	if !ok {
-		return nil, fmt.Errorf("model type %s not registered", modelType.Name())
-	}
-
-	return table, nil
-}
-
-// GetByName retrieves TableMetadata by table name.
-func (r *Registry) GetByName(tableName string) (*schema.TableMetadata, error) {
-	r.mu.RLock()
-	table, ok := r.names[tableName]
-	r.mu.RUnlock()
-
-	if !ok {
-		return nil, fmt.Errorf("table %s not registered", tableName)
-	}
-
-	return table, nil
-}
-
-// GetOrRegister retrieves TableMetadata or registers it if not found.
-func (r *Registry) GetOrRegister(model any) (*schema.TableMetadata, error) {
-	modelType := reflect.TypeOf(model)
-
-	// Dereference pointer
-	for modelType.Kind() == reflect.Pointer {
-		modelType = modelType.Elem()
-	}
-
-	// Try to get first
-	r.mu.RLock()
-	table, ok := r.tables[modelType]
-	r.mu.RUnlock()
-
+// GetOrRegister returns model's metadata, parsing it on first use.
+func GetOrRegister(model any) (*schema.TableMetadata, error) {
+	t := structType(reflect.TypeOf(model))
+	mu.RLock()
+	table, ok := tables[t]
+	mu.RUnlock()
 	if ok {
 		return table, nil
 	}
 
-	// Register if not found
-	if err := r.Register(model); err != nil {
-		return nil, err
+	mu.Lock()
+	defer mu.Unlock()
+	if table, ok := tables[t]; ok {
+		return table, nil
 	}
-
-	// Get again
-	return r.Get(modelType)
-}
-
-// All returns all registered table metadata.
-func (r *Registry) All() []*schema.TableMetadata {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-
-	tables := make([]*schema.TableMetadata, 0, len(r.tables))
-	for _, table := range r.tables {
-		tables = append(tables, table)
+	table, err := schema.Parse(t)
+	if err != nil {
+		return nil, fmt.Errorf("failed to parse model %s: %w", t.Name(), err)
 	}
-
-	return tables
+	tables[t] = table
+	names[table.Name] = table
+	return table, nil
 }
 
-// AllNames returns all registered table names.
-func (r *Registry) AllNames() []string {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-
-	names := make([]string, 0, len(r.names))
-	for name := range r.names {
-		names = append(names, name)
-	}
-
-	return names
-}
-
-// Clear removes all registered models.
-func (r *Registry) Clear() {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	r.tables = make(map[reflect.Type]*schema.TableMetadata)
-	r.names = make(map[string]*schema.TableMetadata)
-}
-
-// Has checks if a model type is registered.
-func (r *Registry) Has(modelType reflect.Type) bool {
-	// Dereference pointer
-	for modelType.Kind() == reflect.Pointer {
-		modelType = modelType.Elem()
-	}
-
-	r.mu.RLock()
-	_, ok := r.tables[modelType]
-	r.mu.RUnlock()
-
-	return ok
-}
-
-// HasTable checks if a table name is registered.
-func (r *Registry) HasTable(tableName string) bool {
-	r.mu.RLock()
-	_, ok := r.names[tableName]
-	r.mu.RUnlock()
-
-	return ok
-}
-
-// globalRegistry is the default global registry instance.
-var globalRegistry = NewRegistry()
-
-// Register registers a model in the global registry.
-func Register(model any) error {
-	return globalRegistry.Register(model)
-}
-
-// RegisterMetadata registers table metadata directly in the global registry.
+// RegisterMetadata stores metadata built without a Go type, as the CLI does
+// from source files. The first table registered under a name wins.
 func RegisterMetadata(table *schema.TableMetadata) error {
-	return globalRegistry.RegisterMetadata(table)
+	mu.Lock()
+	defer mu.Unlock()
+	if _, ok := names[table.Name]; ok {
+		return nil
+	}
+	if table.GoType != nil {
+		tables[table.GoType] = table
+	}
+	names[table.Name] = table
+	return nil
 }
 
-// Get retrieves TableMetadata from the global registry.
+// Get returns the metadata of a registered model type.
 func Get(modelType reflect.Type) (*schema.TableMetadata, error) {
-	return globalRegistry.Get(modelType)
+	t := structType(modelType)
+	mu.RLock()
+	table, ok := tables[t]
+	mu.RUnlock()
+	if !ok {
+		return nil, fmt.Errorf("model type %s not registered", t.Name())
+	}
+	return table, nil
 }
 
-// GetByName retrieves TableMetadata by name from the global registry.
+// GetByName returns the metadata registered under a table name.
 func GetByName(tableName string) (*schema.TableMetadata, error) {
-	return globalRegistry.GetByName(tableName)
+	mu.RLock()
+	table, ok := names[tableName]
+	mu.RUnlock()
+	if !ok {
+		return nil, fmt.Errorf("table %s not registered", tableName)
+	}
+	return table, nil
 }
 
-// GetOrRegister retrieves or registers a model in the global registry.
-func GetOrRegister(model any) (*schema.TableMetadata, error) {
-	return globalRegistry.GetOrRegister(model)
-}
-
-// GetAllTables retrieves all registered tables from the global registry.
-func GetAllTables() map[string]*schema.TableMetadata {
-	return globalRegistry.GetAllTables()
-}
-
-// All returns all registered tables from the global registry.
-func All() []*schema.TableMetadata {
-	return globalRegistry.All()
-}
-
-// Clear clears the global registry.
-func Clear() {
-	globalRegistry.Clear()
-}
-
-// GetAllTables returns all registered tables as a map[tableName]*TableMetadata.
-// This is useful for migration generation.
-func (r *Registry) GetAllTables() map[string]*schema.TableMetadata {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-
-	tables := make(map[string]*schema.TableMetadata)
-	maps.Copy(tables, r.names)
-
-	return tables
-}
-
-// AllTables returns all registered tables from the global registry as a map.
+// AllTables returns every registered table by name.
 func AllTables() map[string]*schema.TableMetadata {
-	return globalRegistry.GetAllTables()
+	mu.RLock()
+	defer mu.RUnlock()
+	return maps.Clone(names)
+}
+
+// Clear forgets every registered model.
+func Clear() {
+	mu.Lock()
+	defer mu.Unlock()
+	clear(tables)
+	clear(names)
 }

@@ -4,45 +4,38 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"sync"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/marshallshelly/pebble-orm/examples/multi-tenancy/internal/models"
 	"github.com/marshallshelly/pebble-orm/pkg/builder"
-	"github.com/marshallshelly/pebble-orm/pkg/runtime"
 )
 
-// Connect establishes a connection to the PostgreSQL database
-func Connect(ctx context.Context) (*runtime.DB, error) {
-	// Get connection string from environment or use default
+// Connect opens a connection pool and registers the models.
+func Connect(ctx context.Context) (*pgxpool.Pool, error) {
 	connStr := os.Getenv("DATABASE_URL")
 	if connStr == "" {
 		connStr = "postgres://postgres:postgres@localhost:5432/pebble_multitenancy?sslmode=disable"
 	}
-
-	// Register all models
 	if err := models.RegisterAll(); err != nil {
 		return nil, fmt.Errorf("failed to register models: %w", err)
 	}
-
-	// Connect to database
-	db, err := runtime.ConnectWithURL(ctx, connStr)
+	pool, err := pgxpool.New(ctx, connStr)
 	if err != nil {
 		return nil, fmt.Errorf("connection failed: %w", err)
 	}
-
-	return db, nil
+	return pool, nil
 }
 
 // TenantDB wraps the query builder with tenant awareness and GDPR compliance
 // Automatically injects tenant_id filters and excludes soft-deleted records
 type TenantDB struct {
-	qb       *builder.DB
+	qb       builder.DB
 	tenantID string
 	userID   string // Current user making the request (for audit trails)
 }
 
 // NewTenantDB creates a new tenant-aware query builder
-func NewTenantDB(qb *builder.DB, tenantID, userID string) *TenantDB {
+func NewTenantDB(qb builder.DB, tenantID, userID string) *TenantDB {
 	return &TenantDB{
 		qb:       qb,
 		tenantID: tenantID,
@@ -137,7 +130,7 @@ func (tdb *TenantDB) GetUserID() string {
 }
 
 // GetDB returns the underlying database connection
-func (tdb *TenantDB) GetDB() *builder.DB {
+func (tdb *TenantDB) GetDB() builder.DB {
 	return tdb.qb
 }
 
@@ -164,95 +157,5 @@ func hasSoftDelete[T any]() bool {
 		return false // Audit logs are never deleted
 	default:
 		return false
-	}
-}
-
-// TenantManager manages connections for database-per-tenant architecture
-type TenantManager struct {
-	connections map[string]*runtime.DB
-	mu          sync.RWMutex
-}
-
-// NewTenantManager creates a new tenant connection manager
-func NewTenantManager() *TenantManager {
-	return &TenantManager{
-		connections: make(map[string]*runtime.DB),
-	}
-}
-
-// GetConnection retrieves or creates a connection for a specific tenant
-// Each tenant gets their own database and connection pool
-func (tm *TenantManager) GetConnection(ctx context.Context, tenantID string) (*runtime.DB, error) {
-	// Check if connection already exists
-	tm.mu.RLock()
-	db, exists := tm.connections[tenantID]
-	tm.mu.RUnlock()
-
-	if exists {
-		return db, nil
-	}
-
-	// Create new connection for tenant
-	tm.mu.Lock()
-	defer tm.mu.Unlock()
-
-	// Double-check in case another goroutine created it
-	if db, exists := tm.connections[tenantID]; exists {
-		return db, nil
-	}
-
-	// Build tenant-specific database connection
-	config := &runtime.Config{
-		Host:     "localhost",
-		Port:     5432,
-		Database: fmt.Sprintf("tenant_%s", tenantID),
-		User:     os.Getenv("DB_USER"),
-		Password: os.Getenv("DB_PASSWORD"),
-		MaxConns: 10,
-		MinConns: 2,
-	}
-
-	// Use default user if not set
-	if config.User == "" {
-		config.User = "postgres"
-	}
-	if config.Password == "" {
-		config.Password = "postgres"
-	}
-
-	db, err := runtime.Connect(ctx, config)
-	if err != nil {
-		return nil, fmt.Errorf("failed to connect to tenant database: %w", err)
-	}
-
-	// Register models for this connection
-	if err := models.RegisterAll(); err != nil {
-		db.Close()
-		return nil, fmt.Errorf("failed to register models: %w", err)
-	}
-
-	tm.connections[tenantID] = db
-	return db, nil
-}
-
-// CloseAll closes all tenant connections
-func (tm *TenantManager) CloseAll() {
-	tm.mu.Lock()
-	defer tm.mu.Unlock()
-
-	for _, db := range tm.connections {
-		db.Close()
-	}
-	tm.connections = make(map[string]*runtime.DB)
-}
-
-// RemoveConnection closes and removes a specific tenant connection
-func (tm *TenantManager) RemoveConnection(tenantID string) {
-	tm.mu.Lock()
-	defer tm.mu.Unlock()
-
-	if db, exists := tm.connections[tenantID]; exists {
-		db.Close()
-		delete(tm.connections, tenantID)
 	}
 }

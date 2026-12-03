@@ -54,11 +54,9 @@ func TestExtractTableNameWithRegistry(t *testing.T) {
 	// Register one model
 	RegisterTableName("RegisteredModel", "registered_table")
 
-	parser := NewParser()
-
 	// Test registered model
 	t.Run("Registered model uses custom name", func(t *testing.T) {
-		table, err := parser.Parse(reflect.TypeFor[RegisteredModel]())
+		table, err := Parse(reflect.TypeFor[RegisteredModel]())
 		if err != nil {
 			t.Fatalf("Failed to parse: %v", err)
 		}
@@ -70,7 +68,7 @@ func TestExtractTableNameWithRegistry(t *testing.T) {
 
 	// Test unregistered model
 	t.Run("Unregistered model uses snake_case", func(t *testing.T) {
-		table, err := parser.Parse(reflect.TypeFor[UnregisteredModel]())
+		table, err := Parse(reflect.TypeFor[UnregisteredModel]())
 		if err != nil {
 			t.Fatalf("Failed to parse: %v", err)
 		}
@@ -110,11 +108,9 @@ func TestGeneratedCodeScenario(t *testing.T) {
 		ID int `po:"id,primaryKey,serial"`
 	}
 
-	parser := NewParser()
-
 	// Test that registered names are used
 	t.Run("Tenant uses registered name", func(t *testing.T) {
-		table, err := parser.Parse(reflect.TypeFor[Tenant]())
+		table, err := Parse(reflect.TypeFor[Tenant]())
 		if err != nil {
 			t.Fatalf("Failed to parse: %v", err)
 		}
@@ -128,7 +124,7 @@ func TestGeneratedCodeScenario(t *testing.T) {
 	})
 
 	t.Run("TenantUser uses registered name", func(t *testing.T) {
-		table, err := parser.Parse(reflect.TypeFor[TenantUser]())
+		table, err := Parse(reflect.TypeFor[TenantUser]())
 		if err != nil {
 			t.Fatalf("Failed to parse: %v", err)
 		}

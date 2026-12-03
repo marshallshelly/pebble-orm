@@ -17,20 +17,6 @@ const (
 	StructTagKey = "po"
 )
 
-// Parser parses struct definitions to extract table metadata.
-type Parser struct {
-	typeMapper *TypeMapper
-	cache      map[reflect.Type]*TableMetadata
-}
-
-// NewParser creates a new Parser instance.
-func NewParser() *Parser {
-	return &Parser{
-		typeMapper: DefaultTypeMapper,
-		cache:      make(map[reflect.Type]*TableMetadata),
-	}
-}
-
 // Global table name registry for compile-time table names.
 // Can be populated by generated code from `pebble generate metadata`.
 var customTableNames = make(map[string]string) // Struct name → table name
@@ -49,7 +35,7 @@ func RegisterTableName(structName, tableName string) {
 }
 
 // Parse extracts TableMetadata from a Go struct type.
-func (p *Parser) Parse(modelType reflect.Type) (*TableMetadata, error) {
+func Parse(modelType reflect.Type) (*TableMetadata, error) {
 	// Dereference pointer types
 	for modelType.Kind() == reflect.Pointer {
 		modelType = modelType.Elem()
@@ -57,12 +43,8 @@ func (p *Parser) Parse(modelType reflect.Type) (*TableMetadata, error) {
 	if modelType.Kind() != reflect.Struct {
 		return nil, fmt.Errorf("model must be a struct, got %s", modelType.Kind())
 	}
-	// Check cache
-	if cached, ok := p.cache[modelType]; ok {
-		return cached, nil
-	}
 	table := &TableMetadata{
-		Name:        p.extractTableName(modelType),
+		Name:        extractTableName(modelType),
 		GoType:      modelType,
 		Columns:     make([]ColumnMetadata, 0),
 		ForeignKeys: make([]ForeignKeyMetadata, 0),
@@ -82,7 +64,7 @@ func (p *Parser) Parse(modelType reflect.Type) (*TableMetadata, error) {
 			continue
 		}
 		// Parse tag
-		tagOpts, err := p.parseTag(tagValue)
+		tagOpts, err := ParseTag(tagValue)
 		if err != nil {
 			return nil, fmt.Errorf("failed to parse tag for field %s: %w", field.Name, err)
 		}
@@ -95,7 +77,7 @@ func (p *Parser) Parse(modelType reflect.Type) (*TableMetadata, error) {
 			continue
 		}
 		// Create column metadata
-		column := p.createColumnMetadata(field, tagOpts, field.Index[0])
+		column := createColumnMetadata(field, tagOpts, field.Index[0])
 		// Handle primary key
 		if tagOpts.Has("primaryKey") {
 			if table.PrimaryKey == nil {
@@ -118,7 +100,7 @@ func (p *Parser) Parse(modelType reflect.Type) (*TableMetadata, error) {
 	table.Constraints = append(table.Constraints, CheckConstraintsFor(table.Name, table.Columns)...)
 
 	// Parse column-level indexes from tags
-	if err := p.parseColumnIndexes(modelType, table); err != nil {
+	if err := parseColumnIndexes(modelType, table); err != nil {
 		return nil, fmt.Errorf("failed to parse column indexes: %w", err)
 	}
 
@@ -126,22 +108,21 @@ func (p *Parser) Parse(modelType reflect.Type) (*TableMetadata, error) {
 	table.EnumTypes = CollectEnumTypes(table.Columns)
 
 	// Parse foreign keys from tags
-	if err := p.parseForeignKeys(modelType, table); err != nil {
+	if err := parseForeignKeys(modelType, table); err != nil {
 		return nil, fmt.Errorf("failed to parse foreign keys: %w", err)
 	}
 
 	// Parse relationships
-	if err := p.ParseRelationships(modelType, table); err != nil {
+	if err := ParseRelationships(modelType, table); err != nil {
 		return nil, fmt.Errorf("failed to parse relationships: %w", err)
 	}
 
 	// Parse table-level indexes from source comments
-	if err := p.parseTableIndexes(modelType, table); err != nil {
+	if err := parseTableIndexes(modelType, table); err != nil {
 		return nil, fmt.Errorf("failed to parse table indexes: %w", err)
 	}
 
 	// Cache the result
-	p.cache[modelType] = table
 	return table, nil
 }
 
@@ -150,7 +131,7 @@ func (p *Parser) Parse(modelType reflect.Type) (*TableMetadata, error) {
 // 1. Global registry (populated by generated code from `pebble generate metadata`)
 // 2. Comment directive (development only, when source files exist)
 // 3. snake_case conversion (default fallback)
-func (p *Parser) extractTableName(modelType reflect.Type) string {
+func extractTableName(modelType reflect.Type) string {
 	structName := modelType.Name()
 
 	// Priority 1: Check global registry (from generated code)
@@ -159,7 +140,7 @@ func (p *Parser) extractTableName(modelType reflect.Type) string {
 	}
 
 	// Priority 2: Try to extract from source file comments (development only)
-	if customName := p.extractTableNameFromSource(modelType); customName != "" {
+	if customName := extractTableNameFromSource(modelType); customName != "" {
 		return customName
 	}
 
@@ -169,7 +150,7 @@ func (p *Parser) extractTableName(modelType reflect.Type) string {
 
 // extractTableNameFromSource attempts to extract table name from source file comments.
 // It looks for a comment directive like: // table_name: custom_table_name
-func (p *Parser) extractTableNameFromSource(modelType reflect.Type) string {
+func extractTableNameFromSource(modelType reflect.Type) string {
 	// Get the package path and struct name
 	pkgPath := modelType.PkgPath()
 	structName := modelType.Name()
@@ -288,12 +269,12 @@ func extractTableNameFromFile(filename, structName string) (string, error) {
 // createColumnMetadata creates a ColumnMetadata from a struct field, deriving
 // the Go-type facts via reflection and interpreting the tag through the shared
 // BuildColumn (shared with the AST loader).
-func (p *Parser) createColumnMetadata(field reflect.StructField, opts *TagOptions, position int) ColumnMetadata {
+func createColumnMetadata(field reflect.StructField, opts *TagOptions, position int) ColumnMetadata {
 	fm := FieldMeta{
 		GoField:      field.Name,
 		TypeName:     field.Type.Name(),
 		Nullable:     IsNullable(field.Type),
-		InferredType: p.typeMapper.GoTypeToPostgreSQL(field.Type),
+		InferredType: GoTypeToPostgreSQL(field.Type),
 		Position:     position,
 	}
 	column := BuildColumn(opts, fm)
@@ -301,20 +282,10 @@ func (p *Parser) createColumnMetadata(field reflect.StructField, opts *TagOption
 	return column
 }
 
-// isRelationshipTag checks if tag options indicate a relationship field.
-func (p *Parser) isRelationshipTag(opts *TagOptions) bool {
-	return IsRelationshipTag(opts)
-}
-
 // TagOptions represents parsed tag options.
 type TagOptions struct {
 	Name    string            // Column name (first element)
 	Options map[string]string // Other options
-}
-
-// parseTag parses a struct tag value into TagOptions via the shared ParseTag.
-func (p *Parser) parseTag(tag string) (*TagOptions, error) {
-	return ParseTag(tag)
 }
 
 // Has checks if an option exists.
@@ -734,7 +705,7 @@ func extractBalancedParens(s string) (content, remaining string) {
 
 // parseForeignKeys extracts foreign key constraints from struct tags via the
 // shared ColumnForeignKey.
-func (p *Parser) parseForeignKeys(modelType reflect.Type, table *TableMetadata) error {
+func parseForeignKeys(modelType reflect.Type, table *TableMetadata) error {
 	for field := range modelType.Fields() {
 		tag := field.Tag.Get(StructTagKey)
 		if tag == "" || tag == "-" {
@@ -757,7 +728,7 @@ func (p *Parser) parseForeignKeys(modelType reflect.Type, table *TableMetadata) 
 //   - `po:"column,type,index(name)"` - named index
 //   - `po:"column,type,index(name,gin)"` - named index with type
 //   - `po:"column,type,index(name,btree,desc)"` - with ordering
-func (p *Parser) parseColumnIndexes(modelType reflect.Type, table *TableMetadata) error {
+func parseColumnIndexes(modelType reflect.Type, table *TableMetadata) error {
 	for field := range modelType.Fields() {
 		if !field.IsExported() {
 			continue
@@ -819,7 +790,7 @@ func parseIndexParameters(value, tableName, columnName string) (name, indexType,
 
 // parseTableIndexes extracts index definitions from struct-level comments.
 // It looks for comments like: // index: idx_name ON (columns) ...
-func (p *Parser) parseTableIndexes(modelType reflect.Type, table *TableMetadata) error {
+func parseTableIndexes(modelType reflect.Type, table *TableMetadata) error {
 	// Get the package path and struct name
 	pkgPath := modelType.PkgPath()
 	structName := modelType.Name()

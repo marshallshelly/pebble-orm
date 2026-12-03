@@ -23,12 +23,6 @@ func (q *UpdateQuery[T]) Where(condition Condition) *UpdateQuery[T] {
 	return q
 }
 
-// And adds an AND condition.
-func (q *UpdateQuery[T]) And(condition Condition) *UpdateQuery[T] {
-	condition.Logic = LogicAnd
-	return q.Where(condition)
-}
-
 // Or adds an OR condition.
 func (q *UpdateQuery[T]) Or(condition Condition) *UpdateQuery[T] {
 	condition.Logic = LogicOr
@@ -57,7 +51,7 @@ func (q *UpdateQuery[T]) Exec(ctx context.Context) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	return execWrite(ctx, q.db.db, sql, args, len(q.returning) > 0)
+	return execWrite(ctx, q.db, sql, args, len(q.returning) > 0)
 }
 
 // ExecReturning executes the UPDATE and returns the updated rows.
@@ -69,5 +63,5 @@ func (q *UpdateQuery[T]) ExecReturning(ctx context.Context) ([]T, error) {
 	if err != nil {
 		return nil, err
 	}
-	return queryRows[T](ctx, q.db.db, q.table, sql, args, nil)
+	return queryRows[T](ctx, q.db, q.table, sql, args, nil)
 }

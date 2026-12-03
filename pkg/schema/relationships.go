@@ -6,7 +6,7 @@ import (
 )
 
 // ParseRelationships extracts relationship metadata from struct fields.
-func (p *Parser) ParseRelationships(modelType reflect.Type, table *TableMetadata) error {
+func ParseRelationships(modelType reflect.Type, table *TableMetadata) error {
 	for modelType.Kind() == reflect.Pointer {
 		modelType = modelType.Elem()
 	}
@@ -26,17 +26,17 @@ func (p *Parser) ParseRelationships(modelType reflect.Type, table *TableMetadata
 			continue
 		}
 
-		tagOpts, err := p.parseTag(tagValue)
+		tagOpts, err := ParseTag(tagValue)
 		if err != nil {
 			continue
 		}
 
 		// Check if this is a relationship field
-		if !p.isRelationshipTag(tagOpts) {
+		if !IsRelationshipTag(tagOpts) {
 			continue
 		}
 
-		rel, err := p.parseRelationship(field, tagOpts, table)
+		rel, err := parseRelationship(field, tagOpts, table)
 		if err != nil {
 			return fmt.Errorf("failed to parse relationship for field %s: %w", field.Name, err)
 		}
@@ -54,7 +54,7 @@ func (p *Parser) ParseRelationships(modelType reflect.Type, table *TableMetadata
 }
 
 // parseRelationship parses a relationship from a struct field.
-func (p *Parser) parseRelationship(field reflect.StructField, opts *TagOptions, sourceTable *TableMetadata) (*RelationshipMetadata, error) {
+func parseRelationship(field reflect.StructField, opts *TagOptions, sourceTable *TableMetadata) (*RelationshipMetadata, error) {
 	rel := &RelationshipMetadata{
 		SourceTable: sourceTable.Name,
 		SourceField: field.Name,

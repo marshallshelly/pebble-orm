@@ -21,7 +21,6 @@ import (
 	"github.com/marshallshelly/pebble-orm/pkg/builder"
 	"github.com/marshallshelly/pebble-orm/pkg/migration"
 	"github.com/marshallshelly/pebble-orm/pkg/registry"
-	"github.com/marshallshelly/pebble-orm/pkg/runtime"
 	"github.com/marshallshelly/pebble-orm/pkg/schema"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/modules/postgres"
@@ -47,10 +46,10 @@ type Post struct {
 }
 
 type UserProfile struct {
-	ID       int          `po:"id,primaryKey,serial"`
-	UserID   int          `po:"user_id,integer,notNull,unique"`
-	Bio      string       `po:"bio,text"`
-	Metadata schema.JSONB `po:"metadata,jsonb"`
+	ID       int            `po:"id,primaryKey,serial"`
+	UserID   int            `po:"user_id,integer,notNull,unique"`
+	Bio      string         `po:"bio,text"`
+	Metadata map[string]any `po:"metadata,jsonb"`
 }
 
 // setupTestDB creates a PostgreSQL container and returns connection details
@@ -101,7 +100,7 @@ func createTestSchema(t *testing.T, pool *pgxpool.Pool) {
 	}
 
 	// Get code schema from registered models
-	codeSchema := registry.GetAllTables()
+	codeSchema := registry.AllTables()
 
 	// Create migration executor
 	executor := migration.NewExecutor(pool, "./test_migrations")
@@ -143,17 +142,17 @@ func TestIntegration_BasicCRUD(t *testing.T) {
 	ctx := context.Background()
 
 	// Connect to database
-	runtimeDB, err := runtime.ConnectWithURL(ctx, connStr)
+	runtimeDB, err := pgxpool.New(ctx, connStr)
 	if err != nil {
 		t.Fatalf("Failed to connect: %v", err)
 	}
 	defer runtimeDB.Close()
 
 	// Create schema (this also registers models)
-	createTestSchema(t, runtimeDB.Pool())
+	createTestSchema(t, runtimeDB)
 
 	// Create DB instance
-	qb := builder.New(runtimeDB)
+	qb := runtimeDB
 
 	// Test INSERT
 	t.Run("INSERT", func(t *testing.T) {
@@ -268,17 +267,17 @@ func TestIntegration_PostgreSQLFeatures(t *testing.T) {
 
 	ctx := context.Background()
 
-	runtimeDB, err := runtime.ConnectWithURL(ctx, connStr)
+	runtimeDB, err := pgxpool.New(ctx, connStr)
 	if err != nil {
 		t.Fatalf("Failed to connect: %v", err)
 	}
 	defer runtimeDB.Close()
 
-	createTestSchema(t, runtimeDB.Pool())
+	createTestSchema(t, runtimeDB)
 	registry.Register(Post{})
 	registry.Register(UserProfile{})
 
-	qb := builder.New(runtimeDB)
+	qb := runtimeDB
 
 	t.Run("Array operations", func(t *testing.T) {
 		// Insert post with tags
@@ -321,7 +320,7 @@ func TestIntegration_PostgreSQLFeatures(t *testing.T) {
 		profile := UserProfile{
 			UserID: 1,
 			Bio:    "Software developer",
-			Metadata: schema.JSONB{
+			Metadata: map[string]any{
 				"premium":  true,
 				"location": "New York",
 				"skills":   []interface{}{"Go", "PostgreSQL", "Docker"},
@@ -362,16 +361,16 @@ func TestIntegration_Transactions(t *testing.T) {
 
 	ctx := context.Background()
 
-	runtimeDB, err := runtime.ConnectWithURL(ctx, connStr)
+	runtimeDB, err := pgxpool.New(ctx, connStr)
 	if err != nil {
 		t.Fatalf("Failed to connect: %v", err)
 	}
 	defer runtimeDB.Close()
 
-	createTestSchema(t, runtimeDB.Pool())
+	createTestSchema(t, runtimeDB)
 	registry.Register(User{})
 
-	qb := builder.New(runtimeDB)
+	qb := runtimeDB
 
 	t.Run("Commit transaction", func(t *testing.T) {
 		tx, err := qb.Begin(ctx)
@@ -386,16 +385,16 @@ func TestIntegration_Transactions(t *testing.T) {
 			Age:   25,
 		}
 
-		_, err = tx.Insert(User{}).
+		_, err = builder.Insert[User](tx).
 			Values(user).
-			Exec()
+			Exec(ctx)
 
 		if err != nil {
 			t.Fatalf("Failed to insert in transaction: %v", err)
 		}
 
 		// Commit
-		if err := tx.Commit(); err != nil {
+		if err := tx.Commit(ctx); err != nil {
 			t.Fatalf("Failed to commit: %v", err)
 		}
 
@@ -414,7 +413,7 @@ func TestIntegration_Transactions(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Failed to begin transaction: %v", err)
 		}
-		defer tx.Rollback()
+		defer tx.Rollback(ctx)
 
 		// Insert user in transaction
 		user := User{
@@ -423,9 +422,9 @@ func TestIntegration_Transactions(t *testing.T) {
 			Age:   35,
 		}
 
-		_, err = tx.Insert(User{}).
+		_, err = builder.Insert[User](tx).
 			Values(user).
-			Exec()
+			Exec(ctx)
 
 		if err != nil {
 			t.Fatalf("Failed to insert in transaction: %v", err)
@@ -450,16 +449,16 @@ func TestIntegration_ComplexQueries(t *testing.T) {
 
 	ctx := context.Background()
 
-	runtimeDB, err := runtime.ConnectWithURL(ctx, connStr)
+	runtimeDB, err := pgxpool.New(ctx, connStr)
 	if err != nil {
 		t.Fatalf("Failed to connect: %v", err)
 	}
 	defer runtimeDB.Close()
 
-	createTestSchema(t, runtimeDB.Pool())
+	createTestSchema(t, runtimeDB)
 	registry.Register(User{})
 
-	qb := builder.New(runtimeDB)
+	qb := runtimeDB
 
 	// Insert test data
 	users := []User{
@@ -482,7 +481,7 @@ func TestIntegration_ComplexQueries(t *testing.T) {
 	t.Run("Complex WHERE conditions", func(t *testing.T) {
 		results, err := builder.Select[User](qb).
 			Where(builder.Gt("age", 25)).
-			And(builder.Eq("active", true)).
+			Where(builder.Eq("active", true)).
 			OrderByAsc("age").
 			All(ctx)
 
@@ -530,35 +529,33 @@ func TestIntegration_ComplexQueries(t *testing.T) {
 	})
 }
 
-// TestIntegration_NamedArrayTypes verifies schema.StringArray and friends
-// scan correctly under pgx's default extended protocol, where array results
-// arrive in binary format. Regression test for named Scanner slices receiving
-// raw wire bytes instead of decoded values.
-func TestIntegration_NamedArrayTypes(t *testing.T) {
+// TestIntegration_ArrayColumns checks that plain Go slices round-trip through
+// array columns, including an element with a comma.
+func TestIntegration_ArrayColumns(t *testing.T) {
 	_, connStr, cleanup := setupTestDB(t)
 	defer cleanup()
 
 	ctx := context.Background()
 
-	runtimeDB, err := runtime.ConnectWithURL(ctx, connStr)
+	runtimeDB, err := pgxpool.New(ctx, connStr)
 	if err != nil {
 		t.Fatalf("Failed to connect: %v", err)
 	}
 	defer runtimeDB.Close()
 
 	type ScheduleItem struct {
-		ID     int                 `po:"id,primaryKey,serial"`
-		Days   schema.StringArray  `po:"days,text[]"`
-		Counts schema.Int32Array   `po:"counts,integer[]"`
-		Rates  schema.Float64Array `po:"rates,double precision[]"`
-		Flags  schema.BoolArray    `po:"flags,boolean[]"`
+		ID     int       `po:"id,primaryKey,serial"`
+		Days   []string  `po:"days,text[]"`
+		Counts []int32   `po:"counts,integer[]"`
+		Rates  []float64 `po:"rates,double precision[]"`
+		Flags  []bool    `po:"flags,boolean[]"`
 	}
 
 	if err := registry.Register(ScheduleItem{}); err != nil {
 		t.Fatalf("Failed to register ScheduleItem: %v", err)
 	}
 
-	_, err = runtimeDB.Pool().Exec(ctx, `
+	_, err = runtimeDB.Exec(ctx, `
 		CREATE TABLE schedule_item (
 			id serial PRIMARY KEY, days text[], counts integer[],
 			rates double precision[], flags boolean[]
@@ -567,13 +564,13 @@ func TestIntegration_NamedArrayTypes(t *testing.T) {
 		t.Fatalf("Failed to create table: %v", err)
 	}
 
-	qb := builder.New(runtimeDB)
+	qb := runtimeDB
 
 	item := ScheduleItem{
-		Days:   schema.StringArray{"monday", "friday, with a comma"},
-		Counts: schema.Int32Array{1, 2, 3},
-		Rates:  schema.Float64Array{1.5, 2.25},
-		Flags:  schema.BoolArray{true, false},
+		Days:   []string{"monday", "friday, with a comma"},
+		Counts: []int32{1, 2, 3},
+		Rates:  []float64{1.5, 2.25},
+		Flags:  []bool{true, false},
 	}
 
 	returned, err := builder.Insert[ScheduleItem](qb).Values(item).Returning("*").ExecReturning(ctx)
@@ -615,7 +612,7 @@ func TestIntegration_BulkInsertColumnAlignment(t *testing.T) {
 	defer cleanup()
 
 	ctx := context.Background()
-	runtimeDB, err := runtime.ConnectWithURL(ctx, connStr)
+	runtimeDB, err := pgxpool.New(ctx, connStr)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
@@ -629,12 +626,12 @@ func TestIntegration_BulkInsertColumnAlignment(t *testing.T) {
 	if err := registry.Register(Item{}); err != nil {
 		t.Fatalf("register: %v", err)
 	}
-	if _, err := runtimeDB.Pool().Exec(ctx,
+	if _, err := runtimeDB.Exec(ctx,
 		`CREATE TABLE item (id serial PRIMARY KEY, name text NOT NULL, note text DEFAULT 'none')`); err != nil {
 		t.Fatalf("create: %v", err)
 	}
 
-	qb := builder.New(runtimeDB)
+	qb := runtimeDB
 	// Row 0 sets Note (so "note" is in the column list); row 1 leaves it zero.
 	got, err := builder.Insert[Item](qb).Values(
 		Item{Name: "a", Note: "row0-note"},
@@ -668,7 +665,7 @@ func TestIntegration_BatchInsertRowDefaults(t *testing.T) {
 	_, connStr, cleanup := setupTestDB(t)
 	defer cleanup()
 	ctx := context.Background()
-	runtimeDB, err := runtime.ConnectWithURL(ctx, connStr)
+	runtimeDB, err := pgxpool.New(ctx, connStr)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
@@ -686,12 +683,12 @@ func TestIntegration_BatchInsertRowDefaults(t *testing.T) {
 	if err := registry.Register(Line{}); err != nil {
 		t.Fatalf("register: %v", err)
 	}
-	if _, err := runtimeDB.Pool().Exec(ctx, `CREATE TABLE line (id serial PRIMARY KEY, batch text NOT NULL, name text NOT NULL,
+	if _, err := runtimeDB.Exec(ctx, `CREATE TABLE line (id serial PRIMARY KEY, batch text NOT NULL, name text NOT NULL,
 		vat numeric(5,2) NOT NULL DEFAULT 0, sleep_in boolean NOT NULL DEFAULT false, decision text NOT NULL DEFAULT '', detail jsonb,
 		UNIQUE (batch, name))`); err != nil {
 		t.Fatalf("create: %v", err)
 	}
-	qb := builder.New(runtimeDB)
+	qb := runtimeDB
 
 	type stored struct {
 		vat      float64
@@ -700,7 +697,7 @@ func TestIntegration_BatchInsertRowDefaults(t *testing.T) {
 		nullDet  bool
 	}
 	read := func(batch string) map[string]stored {
-		rows, err := runtimeDB.Pool().Query(ctx, `SELECT name, vat::float8, sleep_in, decision, detail IS NULL FROM line WHERE batch = $1`, batch)
+		rows, err := runtimeDB.Query(ctx, `SELECT name, vat::float8, sleep_in, decision, detail IS NULL FROM line WHERE batch = $1`, batch)
 		if err != nil {
 			t.Fatalf("read: %v", err)
 		}
@@ -746,14 +743,10 @@ func TestIntegration_BatchInsertRowDefaults(t *testing.T) {
 		if err != nil {
 			t.Fatalf("begin: %v", err)
 		}
-		var rows []interface{}
-		for _, l := range lines(batch, setFirst) {
-			rows = append(rows, l)
-		}
-		if _, err := builder.TxInsert[Line](tx).Values(rows...).Exec(); err != nil {
+		if _, err := builder.Insert[Line](tx).Values(lines(batch, setFirst)...).Exec(ctx); err != nil {
 			t.Fatalf("%s: %v", batch, err)
 		}
-		if err := tx.Commit(); err != nil {
+		if err := tx.Commit(ctx); err != nil {
 			t.Fatalf("commit: %v", err)
 		}
 		if s := read(batch); !reflect.DeepEqual(s, want) {
@@ -770,19 +763,19 @@ func TestIntegration_EnumIntrospection(t *testing.T) {
 	defer cleanup()
 
 	ctx := context.Background()
-	runtimeDB, err := runtime.ConnectWithURL(ctx, connStr)
+	runtimeDB, err := pgxpool.New(ctx, connStr)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
 	defer runtimeDB.Close()
 
-	if _, err := runtimeDB.Pool().Exec(ctx, `
+	if _, err := runtimeDB.Exec(ctx, `
 		CREATE TYPE order_status AS ENUM ('pending', 'active', 'completed');
 		CREATE TABLE orders (id serial PRIMARY KEY, status order_status NOT NULL)`); err != nil {
 		t.Fatalf("create: %v", err)
 	}
 
-	introspector := migration.NewIntrospector(runtimeDB.Pool())
+	introspector := migration.NewIntrospector(runtimeDB)
 	table, err := introspector.IntrospectTable(ctx, "orders")
 	if err != nil {
 		t.Fatalf("introspect: %v", err)
@@ -804,7 +797,7 @@ func TestIntegration_ManyToManyPreload(t *testing.T) {
 	defer cleanup()
 
 	ctx := context.Background()
-	runtimeDB, err := runtime.ConnectWithURL(ctx, connStr)
+	runtimeDB, err := pgxpool.New(ctx, connStr)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
@@ -825,7 +818,7 @@ func TestIntegration_ManyToManyPreload(t *testing.T) {
 	if err := registry.Register(Account{}); err != nil {
 		t.Fatalf("register Account: %v", err)
 	}
-	if _, err := runtimeDB.Pool().Exec(ctx, `
+	if _, err := runtimeDB.Exec(ctx, `
 		CREATE TABLE account (id serial PRIMARY KEY, name text NOT NULL);
 		CREATE TABLE role (id serial PRIMARY KEY, name text NOT NULL);
 		CREATE TABLE account_roles (account_id integer NOT NULL, role_id integer NOT NULL);
@@ -835,7 +828,7 @@ func TestIntegration_ManyToManyPreload(t *testing.T) {
 		t.Fatalf("seed: %v", err)
 	}
 
-	qb := builder.New(runtimeDB)
+	qb := runtimeDB
 	accounts, err := builder.Select[Account](qb).OrderByAsc("id").Preload("Roles").All(ctx)
 	if err != nil {
 		t.Fatalf("preload: %v", err)
@@ -859,7 +852,7 @@ func TestIntegration_NestedPreloadValueSlice(t *testing.T) {
 	defer cleanup()
 
 	ctx := context.Background()
-	runtimeDB, err := runtime.ConnectWithURL(ctx, connStr)
+	runtimeDB, err := pgxpool.New(ctx, connStr)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
@@ -886,7 +879,7 @@ func TestIntegration_NestedPreloadValueSlice(t *testing.T) {
 			t.Fatalf("register: %v", err)
 		}
 	}
-	if _, err := runtimeDB.Pool().Exec(ctx, `
+	if _, err := runtimeDB.Exec(ctx, `
 		CREATE TABLE writer (id serial PRIMARY KEY, name text NOT NULL);
 		CREATE TABLE blog_post (id serial PRIMARY KEY, author_id integer NOT NULL, title text NOT NULL);
 		CREATE TABLE comment (id serial PRIMARY KEY, post_id integer NOT NULL, body text NOT NULL);
@@ -896,7 +889,7 @@ func TestIntegration_NestedPreloadValueSlice(t *testing.T) {
 		t.Fatalf("seed: %v", err)
 	}
 
-	qb := builder.New(runtimeDB)
+	qb := runtimeDB
 	// Must not panic; must load Comments onto each value-slice Post.
 	writers, err := builder.Select[Writer](qb).Preload("Posts.Comments").All(ctx)
 	if err != nil {
@@ -1039,7 +1032,7 @@ func TestIntegration_WindowFunctions(t *testing.T) {
 	defer cleanup()
 
 	ctx := context.Background()
-	runtimeDB, err := runtime.ConnectWithURL(ctx, connStr)
+	runtimeDB, err := pgxpool.New(ctx, connStr)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
@@ -1056,7 +1049,7 @@ func TestIntegration_WindowFunctions(t *testing.T) {
 	if err := registry.Register(Sale{}); err != nil {
 		t.Fatalf("register: %v", err)
 	}
-	if _, err := runtimeDB.Pool().Exec(ctx, `
+	if _, err := runtimeDB.Exec(ctx, `
 		CREATE TABLE sale (id serial PRIMARY KEY, product_id integer NOT NULL, amount bigint NOT NULL);
 		INSERT INTO sale (id, product_id, amount) VALUES
 		  (1, 100, 10), (2, 100, 30), (3, 100, 20),
@@ -1064,7 +1057,7 @@ func TestIntegration_WindowFunctions(t *testing.T) {
 		t.Fatalf("seed: %v", err)
 	}
 
-	qb := builder.New(runtimeDB)
+	qb := runtimeDB
 	rows, err := builder.Select[Sale](qb).
 		Columns("id", "product_id", "amount",
 			builder.SumOver("amount").PartitionBy("product_id").OrderByAsc("id").As("running_total"),
@@ -1105,13 +1098,13 @@ func TestIntegration_RangeAndExclusion(t *testing.T) {
 	defer cleanup()
 
 	ctx := context.Background()
-	runtimeDB, err := runtime.ConnectWithURL(ctx, connStr)
+	runtimeDB, err := pgxpool.New(ctx, connStr)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
 	defer runtimeDB.Close()
 
-	pool := runtimeDB.Pool()
+	pool := runtimeDB
 	if _, err := pool.Exec(ctx, `
 		CREATE EXTENSION IF NOT EXISTS btree_gist;
 		CREATE TABLE reservation (
@@ -1140,7 +1133,7 @@ func TestIntegration_RangeAndExclusion(t *testing.T) {
 		return pgtype.Range[pgtype.Timestamptz]{Lower: pt(lo), Upper: pt(hi), LowerType: pgtype.Inclusive, UpperType: pgtype.Exclusive, Valid: true}
 	}
 
-	qb := builder.New(runtimeDB)
+	qb := runtimeDB
 	if _, err := builder.Insert[Reservation](qb).Values(Reservation{RoomID: 1, Period: rng("2024-07-20", "2024-07-25")}).Exec(ctx); err != nil {
 		t.Fatalf("first insert: %v", err)
 	}
@@ -1197,7 +1190,7 @@ func TestIntegration_CheckConstraints(t *testing.T) {
 	defer cleanup()
 
 	ctx := context.Background()
-	runtimeDB, err := runtime.ConnectWithURL(ctx, connStr)
+	runtimeDB, err := pgxpool.New(ctx, connStr)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
@@ -1211,7 +1204,7 @@ func TestIntegration_CheckConstraints(t *testing.T) {
 	if err := registry.Register(Account{}); err != nil {
 		t.Fatalf("register: %v", err)
 	}
-	if _, err := runtimeDB.Pool().Exec(ctx, `
+	if _, err := runtimeDB.Exec(ctx, `
 		CREATE TABLE account (
 			id serial PRIMARY KEY,
 			age integer NOT NULL,
@@ -1222,7 +1215,7 @@ func TestIntegration_CheckConstraints(t *testing.T) {
 		t.Fatalf("create: %v", err)
 	}
 
-	qb := builder.New(runtimeDB)
+	qb := runtimeDB
 	if _, err := builder.Insert[Account](qb).Values(Account{Age: 30, Status: "active"}).Exec(ctx); err != nil {
 		t.Fatalf("valid insert: %v", err)
 	}
@@ -1233,7 +1226,7 @@ func TestIntegration_CheckConstraints(t *testing.T) {
 		t.Error("expected status check violation for status='pending', got nil")
 	}
 
-	introspector := migration.NewIntrospector(runtimeDB.Pool())
+	introspector := migration.NewIntrospector(runtimeDB)
 	table, err := introspector.IntrospectTable(ctx, "account")
 	if err != nil {
 		t.Fatalf("introspect: %v", err)
@@ -1248,7 +1241,7 @@ func TestIntegration_CheckConstraints(t *testing.T) {
 		t.Errorf("introspection missing check constraints: %+v", table.Constraints)
 	}
 
-	code := registry.GetAllTables()["account"]
+	code := registry.AllTables()["account"]
 	diff := migration.NewDiffer().Compare(
 		map[string]*schema.TableMetadata{"account": code},
 		map[string]*schema.TableMetadata{"account": table})
@@ -1264,20 +1257,20 @@ func TestIntegration_Extensions(t *testing.T) {
 	defer cleanup()
 
 	ctx := context.Background()
-	runtimeDB, err := runtime.ConnectWithURL(ctx, connStr)
+	runtimeDB, err := pgxpool.New(ctx, connStr)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
 	defer runtimeDB.Close()
 
-	if _, err := runtimeDB.Pool().Exec(ctx, `CREATE EXTENSION IF NOT EXISTS btree_gist`); err != nil {
+	if _, err := runtimeDB.Exec(ctx, `CREATE EXTENSION IF NOT EXISTS btree_gist`); err != nil {
 		t.Fatalf("create extension: %v", err)
 	}
-	if _, err := runtimeDB.Pool().Exec(ctx, `CREATE TABLE widget (id serial PRIMARY KEY)`); err != nil {
+	if _, err := runtimeDB.Exec(ctx, `CREATE TABLE widget (id serial PRIMARY KEY)`); err != nil {
 		t.Fatalf("create table: %v", err)
 	}
 
-	dbSchema, err := migration.NewIntrospector(runtimeDB.Pool()).IntrospectSchema(ctx)
+	dbSchema, err := migration.NewIntrospector(runtimeDB).IntrospectSchema(ctx)
 	if err != nil {
 		t.Fatalf("introspect: %v", err)
 	}
@@ -1313,31 +1306,31 @@ func TestIntegration_Domains(t *testing.T) {
 	defer cleanup()
 
 	ctx := context.Background()
-	runtimeDB, err := runtime.ConnectWithURL(ctx, connStr)
+	runtimeDB, err := pgxpool.New(ctx, connStr)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
 	defer runtimeDB.Close()
 
-	if _, err := runtimeDB.Pool().Exec(ctx,
+	if _, err := runtimeDB.Exec(ctx,
 		`CREATE DOMAIN email_address AS text CHECK (VALUE ~* '^[^@]+@[^@]+$')`); err != nil {
 		t.Fatalf("create domain: %v", err)
 	}
-	if _, err := runtimeDB.Pool().Exec(ctx,
+	if _, err := runtimeDB.Exec(ctx,
 		`CREATE TABLE contact (id serial PRIMARY KEY, email email_address NOT NULL)`); err != nil {
 		t.Fatalf("create table: %v", err)
 	}
 
-	if _, err := runtimeDB.Pool().Exec(ctx,
+	if _, err := runtimeDB.Exec(ctx,
 		`INSERT INTO contact (email) VALUES ('a@b.com')`); err != nil {
 		t.Fatalf("valid insert: %v", err)
 	}
-	if _, err := runtimeDB.Pool().Exec(ctx,
+	if _, err := runtimeDB.Exec(ctx,
 		`INSERT INTO contact (email) VALUES ('not-an-email')`); err == nil {
 		t.Error("expected domain CHECK violation for 'not-an-email', got nil")
 	}
 
-	dbSchema, err := migration.NewIntrospector(runtimeDB.Pool()).IntrospectSchema(ctx)
+	dbSchema, err := migration.NewIntrospector(runtimeDB).IntrospectSchema(ctx)
 	if err != nil {
 		t.Fatalf("introspect: %v", err)
 	}
@@ -1406,7 +1399,7 @@ func TestIntegration_GeometricTypes(t *testing.T) {
 	defer cleanup()
 
 	ctx := context.Background()
-	runtimeDB, err := runtime.ConnectWithURL(ctx, connStr)
+	runtimeDB, err := pgxpool.New(ctx, connStr)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
@@ -1422,7 +1415,7 @@ func TestIntegration_GeometricTypes(t *testing.T) {
 	}
 
 	// The struct tags generate the geometric DDL: a point column and a GiST index.
-	code := registry.GetAllTables()["location"]
+	code := registry.AllTables()["location"]
 	up, _ := migration.NewPlanner().GenerateMigration(
 		migration.NewDiffer().Compare(
 			map[string]*schema.TableMetadata{"location": code},
@@ -1435,11 +1428,11 @@ func TestIntegration_GeometricTypes(t *testing.T) {
 	}
 
 	// Apply the generated DDL and exercise the column through the builders.
-	if _, err := runtimeDB.Pool().Exec(ctx, up); err != nil {
+	if _, err := runtimeDB.Exec(ctx, up); err != nil {
 		t.Fatalf("apply generated DDL: %v\n%s", err, up)
 	}
 
-	qb := builder.New(runtimeDB)
+	qb := runtimeDB
 	pt := func(x, y float64) pgtype.Point {
 		return pgtype.Point{P: pgtype.Vec2{X: x, Y: y}, Valid: true}
 	}
@@ -1473,7 +1466,7 @@ func TestIntegration_GeometricTypes(t *testing.T) {
 
 	// The point column and GiST index round-trip through introspection with no
 	// phantom diff against the code schema.
-	dbSchema, err := migration.NewIntrospector(runtimeDB.Pool()).IntrospectSchema(ctx)
+	dbSchema, err := migration.NewIntrospector(runtimeDB).IntrospectSchema(ctx)
 	if err != nil {
 		t.Fatalf("introspect: %v", err)
 	}
@@ -1615,8 +1608,7 @@ func TestIntegration_PreloadBatching(t *testing.T) {
 				t.Fatalf("pool: %v", err)
 			}
 			defer pool.Close()
-			db := runtime.NewDB(pool)
-			qb := builder.New(db)
+			qb := pool
 
 			trips.n.Store(0)
 			authors, err := builder.Select[BAuthor](qb).OrderByAsc("id").Preload(preloads...).All(ctx)
@@ -1640,12 +1632,20 @@ func TestIntegration_PreloadBatching(t *testing.T) {
 			if err != nil {
 				t.Fatalf("begin: %v", err)
 			}
-			defer tx.Rollback()
-			authors, err = builder.TxSelect[BAuthor](tx).OrderBy("id", builder.Asc).Preload(preloads...).All()
+			defer tx.Rollback(ctx)
+			authors, err = builder.Select[BAuthor](tx).OrderByAsc("id").Preload(preloads...).All(ctx)
 			if err != nil {
 				t.Fatalf("tx preload: %v", err)
 			}
 			check(t, authors)
+
+			// The same builders count on a pool and inside a transaction.
+			for name, db := range map[string]builder.DB{"pool": qb, "tx": tx} {
+				n, err := builder.Select[BPost](db).Where(builder.Eq("author_id", 1)).Count(ctx)
+				if err != nil || n != 2 {
+					t.Errorf("%s Count = %d, %v; want 2", name, n, err)
+				}
+			}
 		})
 	}
 }
@@ -1685,12 +1685,12 @@ func TestIntegration_PreloadSharedParent(t *testing.T) {
 			t.Fatalf("register: %v", err)
 		}
 	}
-	runtimeDB, err := runtime.ConnectWithURL(ctx, connStr)
+	runtimeDB, err := pgxpool.New(ctx, connStr)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
 	defer runtimeDB.Close()
-	if _, err := runtimeDB.Pool().Exec(ctx, `
+	if _, err := runtimeDB.Exec(ctx, `
 		CREATE TABLE s_author (id serial PRIMARY KEY, name text NOT NULL);
 		CREATE TABLE s_profile (id serial PRIMARY KEY, author_id integer NOT NULL, bio text NOT NULL);
 		CREATE TABLE s_note (id serial PRIMARY KEY, author_id integer NOT NULL, body text NOT NULL);
@@ -1702,7 +1702,7 @@ func TestIntegration_PreloadSharedParent(t *testing.T) {
 		t.Fatalf("seed: %v", err)
 	}
 
-	posts, err := builder.Select[SPost](builder.New(runtimeDB)).OrderByAsc("id").
+	posts, err := builder.Select[SPost](runtimeDB).OrderByAsc("id").
 		Preload("Author.Profile", "Author.Notes", "AuthorRef.Profile", "AuthorRef.Notes").All(ctx)
 	if err != nil {
 		t.Fatalf("preload: %v", err)

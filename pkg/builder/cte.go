@@ -127,36 +127,7 @@ func (q *CTESelect[T]) All(ctx context.Context) ([]T, error) {
 	if err != nil {
 		return nil, err
 	}
-
-	rows, err := q.db.db.Query(ctx, sql, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	var results []T
-	scanner := newRowScanner(q.table)
-	for rows.Next() {
-		var item T
-		if err := scanner.scan(rows, &item); err != nil {
-			return nil, err
-		}
-		results = append(results, item)
-	}
-
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-
-	// Load preloaded relationships
-	if len(q.preloads) > 0 && len(results) > 0 {
-		loader := &relationshipLoader{exec: q.db.db, table: q.table, preloads: q.preloads}
-		if err := loader.loadRelationships(ctx, &results); err != nil {
-			return nil, err
-		}
-	}
-
-	return results, nil
+	return queryRows[T](ctx, q.db, q.table, sql, args, q.preloads)
 }
 
 // First executes the CTE query and returns the first result.

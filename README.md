@@ -49,7 +49,7 @@ if err := rows.Err(); err != nil { /* ... */ }
 With Pebble:
 
 ```go
-users, err := builder.Select[User](qb).
+users, err := builder.Select[User](db).
     Where(builder.Gte(builder.Col[User]("Age"), 18)).
     OrderByDesc(builder.Col[User]("CreatedAt")).
     Limit(10).
@@ -91,9 +91,9 @@ import (
     "log"
     "time"
 
+    "github.com/jackc/pgx/v5/pgxpool"
     "github.com/marshallshelly/pebble-orm/pkg/builder"
     "github.com/marshallshelly/pebble-orm/pkg/registry"
-    "github.com/marshallshelly/pebble-orm/pkg/runtime"
 )
 
 // table_name: users
@@ -112,15 +112,14 @@ func main() {
         log.Fatal(err)
     }
 
-    db, err := runtime.ConnectWithURL(ctx, "postgres://localhost:5432/mydb?sslmode=disable")
+    db, err := pgxpool.New(ctx, "postgres://localhost:5432/mydb?sslmode=disable")
     if err != nil {
         log.Fatal(err)
     }
     defer db.Close()
 
-    qb := builder.New(db)
-
-    users, err := builder.Select[User](qb).
+    // Builders take a *pgxpool.Pool, a *pgx.Conn or a pgx.Tx.
+    users, err := builder.Select[User](db).
         Where(builder.Gte(builder.Col[User]("Age"), 18)).
         Limit(10).
         All(ctx)
@@ -186,7 +185,7 @@ A `// domain:` directive declares a reusable [DOMAIN type](https://www.postgresq
 
 ```go
 // SELECT with conditions, ordering, pagination
-users, err := builder.Select[User](qb).
+users, err := builder.Select[User](db).
     Where(builder.Gt("age", 18)).
     And(builder.Like("email", "%@example.com")).
     OrderByDesc("created_at").
@@ -194,19 +193,19 @@ users, err := builder.Select[User](qb).
     All(ctx)
 
 // First, Count, Exists
-user, err  := builder.Select[User](qb).Where(builder.Eq("id", 1)).First(ctx)
-count, err := builder.Select[User](qb).Where(builder.Gt("age", 21)).Count(ctx)
+user, err  := builder.Select[User](db).Where(builder.Eq("id", 1)).First(ctx)
+count, err := builder.Select[User](db).Where(builder.Gt("age", 21)).Count(ctx)
 
 // INSERT — single, bulk, upsert, RETURNING
-inserted, err := builder.Insert[User](qb).Values(u).Returning("*").ExecReturning(ctx)
-n, err := builder.Insert[User](qb).Values(users...).Exec(ctx)
-n, err  = builder.Insert[User](qb).Values(u).
+inserted, err := builder.Insert[User](db).Values(u).Returning("*").ExecReturning(ctx)
+n, err := builder.Insert[User](db).Values(users...).Exec(ctx)
+n, err  = builder.Insert[User](db).Values(u).
     OnConflictDoUpdate([]string{"email"}, map[string]interface{}{"name": "Updated"}).
     Exec(ctx)
 
 // UPDATE / DELETE
-n, err = builder.Update[User](qb).Set("age", 31).Where(builder.Eq("id", 1)).Exec(ctx)
-n, err = builder.Delete[User](qb).Where(builder.Lt("age", 18)).Exec(ctx)
+n, err = builder.Update[User](db).Set("age", 31).Where(builder.Eq("id", 1)).Exec(ctx)
+n, err = builder.Delete[User](db).Where(builder.Lt("age", 18)).Exec(ctx)
 ```
 
 <details>
@@ -214,31 +213,31 @@ n, err = builder.Delete[User](qb).Where(builder.Lt("age", 18)).Exec(ctx)
 
 ```go
 // Joins
-users, err := builder.Select[User](qb).
+users, err := builder.Select[User](db).
     InnerJoin("orders", "orders.user_id = users.id").
     Where(builder.Eq("orders.status", "completed")).
     All(ctx)
 
 // GROUP BY / HAVING
-rows, err := builder.Select[User](qb).
+rows, err := builder.Select[User](db).
     Columns("role", "COUNT(*) as count").
     GroupBy("role").
     Having(builder.Gt("COUNT(*)", 5)).
     All(ctx)
 
 // CTEs
-users, err = builder.Select[User](qb).
+users, err = builder.Select[User](db).
     WithCTE("active_users", "SELECT * FROM users WHERE active = true").
     All(ctx)
 
 // Subqueries
 sub := builder.NewSubquery("SELECT AVG(age) FROM users")
-users, err = builder.Select[User](qb).Where(builder.GtSubquery("age", sub)).All(ctx)
-users, err = builder.Select[User](qb).Where(builder.InSubquery("id",
+users, err = builder.Select[User](db).Where(builder.GtSubquery("age", sub)).All(ctx)
+users, err = builder.Select[User](db).Where(builder.InSubquery("id",
     builder.NewSubquery("SELECT user_id FROM orders WHERE status = 'paid'"))).All(ctx)
 
 // Window functions — drop into Columns(), scan the alias into a struct field
-sales, err := builder.Select[Sale](qb).
+sales, err := builder.Select[Sale](db).
     Columns("product_id", "amount",
         builder.SumOver("amount").PartitionBy("product_id").OrderByAsc("sale_date").As("running_total"),
         builder.DenseRank().PartitionBy("product_id").OrderByDesc("amount").As("rank"),
@@ -263,40 +262,43 @@ type Author struct {
 }
 
 // Eager loading — batched with ANY($1), no N+1
-authors, err := builder.Select[Author](qb).Preload("Books").All(ctx)
+authors, err := builder.Select[Author](db).Preload("Books").All(ctx)
 
 // Nested preloads via dot notation
-orders, err := builder.Select[Order](qb).Preload("Customer.Address").All(ctx)
+orders, err := builder.Select[Order](db).Preload("Customer.Address").All(ctx)
 
 // Preloads at the same depth share one round trip:
 // users, then Profile and Posts together, then Comments
-users, err := builder.Select[User](qb).Preload("Profile", "Posts", "Posts.Comments").All(ctx)
+users, err := builder.Select[User](db).Preload("Profile", "Posts", "Posts.Comments").All(ctx)
 ```
 
 All four shapes: `belongsTo`, `hasOne`, `hasMany`, `manyToMany` (junction table auto-named alphabetically: `roles_users`, not `users_roles`).
 
 ## Transactions
 
+A pgx transaction goes to the same builders as the pool:
+
 ```go
-tx, err := qb.Begin(ctx)
+tx, err := db.Begin(ctx)
 if err != nil { return err }
-defer tx.Rollback()
+defer tx.Rollback(ctx)
 
-_, err = builder.TxInsert[User](tx).Values(user).ExecReturning()
+_, err = builder.Insert[User](tx).Values(user).ExecReturning(ctx)
 
-account, err := builder.TxSelect[Account](tx).
+account, err := builder.Select[Account](tx).
     Where(builder.Eq("id", accountID)).
     ForUpdate().          // row lock
-    First()
+    First(ctx)
 
 // Preload works inside transactions too
-users, err := builder.TxSelect[User](tx).Preload("Posts").All()
+users, err := builder.Select[User](tx).Preload("Posts").All(ctx)
 
-tx.Savepoint("before_update")
+// A transaction begun inside a transaction is a savepoint
+savepoint, err := tx.Begin(ctx)
 // ...
-tx.RollbackToSavepoint("before_update")
+savepoint.Rollback(ctx)
 
-return tx.Commit()
+return tx.Commit(ctx)
 ```
 
 ## Migrations
@@ -380,25 +382,24 @@ Global flags: `--db`, `--migrations-dir` (default `./migrations`), `--verbose`, 
 
 ## PostgreSQL features
 
-**JSONB**, three ways (pick the first unless you have a reason):
+**JSONB** takes any Go value that encoding/json handles:
 
 ```go
 type Product struct {
-    ID    int         `po:"id,primaryKey,serial"`
-    Attrs *Attributes `po:"attrs,jsonb"`  // 1. plain struct pointer — recommended
-    // Attrs schema.JSONB                 // 2. map[string]any, schemaless
-    // Attrs schema.JSONBStruct[Attributes] // 3. typed wrapper, legacy
+    ID    int            `po:"id,primaryKey,serial"`
+    Attrs *Attributes    `po:"attrs,jsonb"` // a struct
+    Extra map[string]any `po:"extra,jsonb"` // or schemaless
 }
 ```
 
 **JSONB and array queries** — the PostgreSQL operators are first-class conditions:
 
 ```go
-users, err := builder.Select[User](qb).
+users, err := builder.Select[User](db).
     Where(builder.JSONBContains("prefs", `{"theme":"dark"}`)).   // prefs @> $1
     All(ctx)
 
-posts, err := builder.Select[Post](qb).
+posts, err := builder.Select[Post](db).
     Where(builder.ArrayContains("tags", []string{"golang"})).    // tags @> $1
     All(ctx)
 
@@ -406,7 +407,7 @@ posts, err := builder.Select[Post](qb).
 // ArrayOverlap (&&), RegexpMatch (~), TSMatch (@@ full-text search)
 ```
 
-**Arrays** — plain `[]string`, `[]int32`, `[]int64`, `[]float64` and `[]bool` work through the builders in every query exec mode, including `simple_protocol`. `schema.StringArray`, `schema.Int32Array`, … are only needed to scan the text format (`{a,b,c}`) yourself, with `database/sql` or `rows.Scan` in `simple_protocol`. Neither can hold a NULL element: scanning one is an error, so use `[]*string` for arrays that contain NULLs.
+**Arrays** — plain `[]string`, `[]int32`, `[]int64`, `[]float64` and `[]bool` work through the builders in every query exec mode, including `simple_protocol` behind PgBouncer. A slice can't hold a NULL element, so use `[]*string` for arrays that contain NULLs.
 
 **Reserved-word tables** — identifiers that collide with PostgreSQL reserved keywords (`user`, `order`, `group`, …) are quoted automatically in generated SQL and migrations.
 
@@ -437,7 +438,7 @@ Spatial operators (`@>`, `<@`, `&&`, …) go through the generic operator path; 
 
 ```go
 box := pgtype.Box{P: [2]pgtype.Vec2{{X: 10, Y: 10}, {X: 0, Y: 0}}, Valid: true}
-inBox, _ := builder.Select[Location](qb).
+inBox, _ := builder.Select[Location](db).
     Where(builder.Condition{Column: "coordinates", Operator: "<@", Value: box, ValueSQL: "%s::box"}).
     All(ctx)
 ```
@@ -465,7 +466,6 @@ pkg/migration     introspect → diff → plan → generate → execute
 pkg/builder       generic query builders
 pkg/registry      thread-safe metadata cache
 pkg/schema        tag parser, type mapping, relationships
-pkg/runtime       pgx pool wrapper
 ```
 
 Working examples for every feature area in [examples/](examples/): basic CRUD, custom table names, relationships, transactions, migrations, PostgreSQL features, cascade deletes, identity columns, generated columns, indexes, multi-tenancy.

@@ -17,12 +17,6 @@ func (q *SelectQuery[T]) Where(condition Condition) *SelectQuery[T] {
 	return q
 }
 
-// And adds an AND condition (alias for Where).
-func (q *SelectQuery[T]) And(condition Condition) *SelectQuery[T] {
-	condition.Logic = LogicAnd
-	return q.Where(condition)
-}
-
 // Or adds an OR condition.
 func (q *SelectQuery[T]) Or(condition Condition) *SelectQuery[T] {
 	condition.Logic = LogicOr
@@ -177,7 +171,7 @@ func (q *SelectQuery[T]) All(ctx context.Context) ([]T, error) {
 	if err != nil {
 		return nil, err
 	}
-	return queryRows[T](ctx, q.db.db, q.table, sql, args, q.preloads)
+	return queryRows[T](ctx, q.db, q.table, sql, args, q.preloads)
 }
 
 // First executes the query and returns the first result.
@@ -199,7 +193,7 @@ func (q *SelectQuery[T]) Count(ctx context.Context) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	return queryCount(ctx, q.db.db, sql, args)
+	return queryCount(ctx, q.db, sql, args)
 }
 
 // Exists checks if any rows match the query.

@@ -2,8 +2,6 @@ package models
 
 import (
 	"time"
-
-	"github.com/marshallshelly/pebble-orm/pkg/schema"
 )
 
 // GDPRMetadata provides standard GDPR compliance fields for all models
@@ -101,9 +99,9 @@ type AuditLog struct {
 	ResourceID string `po:"resource_id,uuid,notNull,index"`
 
 	// Details
-	Changes   schema.JSONB `po:"changes,jsonb"` // Before/after values
-	IPAddress string       `po:"ip_address,varchar(45),notNull"`
-	UserAgent string       `po:"user_agent,text"`
+	Changes   map[string]any `po:"changes,jsonb"` // Before/after values
+	IPAddress string         `po:"ip_address,varchar(45),notNull"`
+	UserAgent string         `po:"user_agent,text"`
 
 	CreatedAt time.Time `po:"created_at,timestamptz,default(NOW()),notNull"`
 

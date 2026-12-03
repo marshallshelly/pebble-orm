@@ -2,26 +2,25 @@ package database
 
 import (
 	"context"
+	"fmt"
+	"os"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/marshallshelly/pebble-orm/examples/cascade_delete/internal/models"
-	"github.com/marshallshelly/pebble-orm/pkg/runtime"
 )
 
-// Connect establishes a connection to the database
-func Connect(ctx context.Context) (*runtime.DB, error) {
-	// Get connection URL from environment or use default
-	connURL := "postgres://postgres:postgres@localhost:5432/pebble_cascade_demo?sslmode=disable"
-
-	// Connect to database
-	db, err := runtime.ConnectWithURL(ctx, connURL)
-	if err != nil {
-		return nil, err
+// Connect opens a connection pool and registers the models.
+func Connect(ctx context.Context) (*pgxpool.Pool, error) {
+	connStr := os.Getenv("DATABASE_URL")
+	if connStr == "" {
+		connStr = "postgres://postgres:postgres@localhost:5432/pebble_cascade_demo?sslmode=disable"
 	}
-
-	// Register all models
 	if err := models.RegisterAll(); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to register models: %w", err)
 	}
-
-	return db, nil
+	pool, err := pgxpool.New(ctx, connStr)
+	if err != nil {
+		return nil, fmt.Errorf("connection failed: %w", err)
+	}
+	return pool, nil
 }

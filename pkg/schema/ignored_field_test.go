@@ -21,7 +21,7 @@ type ignoredWidget struct {
 }
 
 func TestParseExcludesIgnoredFields(t *testing.T) {
-	table, err := NewParser().Parse(reflect.TypeFor[ignoredWidget]())
+	table, err := Parse(reflect.TypeFor[ignoredWidget]())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,7 +42,7 @@ func TestParseExcludesIgnoredFields(t *testing.T) {
 }
 
 func TestParseKeepsRelationshipsNamedDash(t *testing.T) {
-	table, err := NewParser().Parse(reflect.TypeFor[ignoredWidget]())
+	table, err := Parse(reflect.TypeFor[ignoredWidget]())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +57,7 @@ func TestParseRejectsMissingColumnName(t *testing.T) {
 		Note string `po:",varchar(20)"`
 	}
 
-	_, err := NewParser().Parse(reflect.TypeFor[blank]())
+	_, err := Parse(reflect.TypeFor[blank]())
 	if err == nil {
 		t.Fatal("a tag with no column name should be refused")
 	}

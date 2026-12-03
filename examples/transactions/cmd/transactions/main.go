@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/marshallshelly/pebble-orm/examples/transactions/internal/database"
 	"github.com/marshallshelly/pebble-orm/examples/transactions/internal/models"
 	"github.com/marshallshelly/pebble-orm/pkg/builder"
@@ -16,16 +17,15 @@ func main() {
 	log.Print("=== Transactions & Atomicity Example ===\n\n")
 
 	// Connect to database
-	db, err := database.Connect(ctx)
+	qb, err := database.Connect(ctx)
 	if err != nil {
 		log.Fatalf("Failed to connect: %v", err)
 	}
-	defer db.Close()
+	defer qb.Close()
 
 	log.Print("✅ Connected to database\n\n")
 
 	// Create query builder
-	qb := builder.New(db)
 
 	// Example 1: Basic transaction with commit
 	fmt.Println("--- Example 1: Basic Transaction (Commit) ---")
@@ -54,35 +54,35 @@ func main() {
 	log.Println("\n✅ All transaction examples completed!")
 	log.Println("\nKey Takeaways:")
 	log.Println("  - Transactions ensure atomicity (all-or-nothing)")
-	log.Println("  - Use defer tx.Rollback() as safety net")
+	log.Println("  - Use defer tx.Rollback(ctx) as safety net")
 	log.Println("  - Type-safe query builders work within transactions")
 	log.Println("  - Savepoints allow nested transaction control")
 	log.Println("  - Perfect for money transfers, inventory updates, etc.")
 }
 
-func example1BasicTransaction(ctx context.Context, qb *builder.DB) error {
+func example1BasicTransaction(ctx context.Context, qb *pgxpool.Pool) error {
 	// Begin transaction using builder API
 	tx, err := qb.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("failed to begin transaction: %w", err)
 	}
-	defer tx.Rollback() // Rollback if we don't reach Commit
+	defer tx.Rollback(ctx) // Rollback if we don't reach Commit
 
 	// Create accounts within transaction using type-safe builder
 	account1 := models.Account{UserID: 1, Balance: 1000.00}
 	account2 := models.Account{UserID: 2, Balance: 500.00}
 
 	// Insert using transaction query builder
-	inserted, err := builder.TxInsert[models.Account](tx).
+	inserted, err := builder.Insert[models.Account](tx).
 		Values(account1, account2).
 		Returning("id", "user_id", "balance").
-		ExecReturning()
+		ExecReturning(ctx)
 	if err != nil {
 		return fmt.Errorf("failed to insert accounts: %w", err)
 	}
 
 	// Commit the transaction
-	if err := tx.Commit(); err != nil {
+	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("failed to commit transaction: %w", err)
 	}
 
@@ -94,21 +94,21 @@ func example1BasicTransaction(ctx context.Context, qb *builder.DB) error {
 	return nil
 }
 
-func example2TransactionRollback(ctx context.Context, qb *builder.DB) error {
+func example2TransactionRollback(ctx context.Context, qb *pgxpool.Pool) error {
 	// Begin transaction
 	tx, err := qb.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("failed to begin transaction: %w", err)
 	}
-	defer tx.Rollback() // This will rollback since we don't call Commit
+	defer tx.Rollback(ctx) // This will rollback since we don't call Commit
 
 	// Create an account
 	account := models.Account{UserID: 999, Balance: 10000.00}
 
-	inserted, err := builder.TxInsert[models.Account](tx).
+	inserted, err := builder.Insert[models.Account](tx).
 		Values(account).
 		Returning("id", "balance").
-		ExecReturning()
+		ExecReturning(ctx)
 	if err != nil {
 		return fmt.Errorf("failed to insert account: %w", err)
 	}
@@ -127,7 +127,7 @@ func example2TransactionRollback(ctx context.Context, qb *builder.DB) error {
 	return nil
 }
 
-func example3MoneyTransfer(ctx context.Context, qb *builder.DB) error {
+func example3MoneyTransfer(ctx context.Context, qb *pgxpool.Pool) error {
 	// First, create two accounts outside the transfer transaction
 	fromAccount := models.Account{UserID: 100, Balance: 1000.00}
 	toAccount := models.Account{UserID: 200, Balance: 500.00}
@@ -162,21 +162,21 @@ func example3MoneyTransfer(ctx context.Context, qb *builder.DB) error {
 	if err != nil {
 		return fmt.Errorf("failed to begin transaction: %w", err)
 	}
-	defer tx.Rollback()
+	defer tx.Rollback(ctx)
 
 	// Fetch current balances within transaction (with FOR UPDATE lock)
-	currentFrom, err := builder.TxSelect[models.Account](tx).
+	currentFrom, err := builder.Select[models.Account](tx).
 		Where(builder.Eq("id", fromAccountID)).
 		ForUpdate().
-		First()
+		First(ctx)
 	if err != nil {
 		return fmt.Errorf("failed to fetch source account: %w", err)
 	}
 
-	currentTo, err := builder.TxSelect[models.Account](tx).
+	currentTo, err := builder.Select[models.Account](tx).
 		Where(builder.Eq("id", toAccountID)).
 		ForUpdate().
-		First()
+		First(ctx)
 	if err != nil {
 		return fmt.Errorf("failed to fetch destination account: %w", err)
 	}
@@ -191,25 +191,25 @@ func example3MoneyTransfer(ctx context.Context, qb *builder.DB) error {
 	newToBalance := currentTo.Balance + transferAmount
 
 	// Update source account
-	_, err = builder.TxUpdate[models.Account](tx).
+	_, err = builder.Update[models.Account](tx).
 		Set("balance", newFromBalance).
 		Where(builder.Eq("id", fromAccountID)).
-		Exec()
+		Exec(ctx)
 	if err != nil {
 		return fmt.Errorf("failed to deduct from source: %w", err)
 	}
 
 	// Update destination account
-	_, err = builder.TxUpdate[models.Account](tx).
+	_, err = builder.Update[models.Account](tx).
 		Set("balance", newToBalance).
 		Where(builder.Eq("id", toAccountID)).
-		Exec()
+		Exec(ctx)
 	if err != nil {
 		return fmt.Errorf("failed to add to destination: %w", err)
 	}
 
 	// Commit the transaction
-	if err := tx.Commit(); err != nil {
+	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("failed to commit: %w", err)
 	}
 
@@ -232,20 +232,20 @@ func example3MoneyTransfer(ctx context.Context, qb *builder.DB) error {
 	return nil
 }
 
-func example4Savepoints(ctx context.Context, qb *builder.DB) error {
+func example4Savepoints(ctx context.Context, qb *pgxpool.Pool) error {
 	// Begin transaction
 	tx, err := qb.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("failed to begin transaction: %w", err)
 	}
-	defer tx.Rollback()
+	defer tx.Rollback(ctx)
 
 	// Create first account
 	account1 := models.Account{UserID: 300, Balance: 1000.00}
-	inserted1, err := builder.TxInsert[models.Account](tx).
+	inserted1, err := builder.Insert[models.Account](tx).
 		Values(account1).
 		Returning("*").
-		ExecReturning()
+		ExecReturning(ctx)
 	if err != nil {
 		return fmt.Errorf("failed to insert first account: %w", err)
 	}
@@ -253,7 +253,9 @@ func example4Savepoints(ctx context.Context, qb *builder.DB) error {
 	fmt.Printf("Created account %d with balance: $%.2f\n", inserted1[0].ID, inserted1[0].Balance)
 
 	// Create a savepoint
-	if err := tx.Savepoint("before_second_account"); err != nil {
+	// A transaction begun inside a transaction is a savepoint.
+	savepoint, err := tx.Begin(ctx)
+	if err != nil {
 		return fmt.Errorf("failed to create savepoint: %w", err)
 	}
 
@@ -261,10 +263,10 @@ func example4Savepoints(ctx context.Context, qb *builder.DB) error {
 
 	// Create second account
 	account2 := models.Account{UserID: 400, Balance: 500.00}
-	inserted2, err := builder.TxInsert[models.Account](tx).
+	inserted2, err := builder.Insert[models.Account](tx).
 		Values(account2).
 		Returning("*").
-		ExecReturning()
+		ExecReturning(ctx)
 	if err != nil {
 		return fmt.Errorf("failed to insert second account: %w", err)
 	}
@@ -273,14 +275,14 @@ func example4Savepoints(ctx context.Context, qb *builder.DB) error {
 
 	// Simulate error - rollback to savepoint
 	fmt.Println("Simulating error - rolling back to savepoint...")
-	if err := tx.RollbackToSavepoint("before_second_account"); err != nil {
+	if err := savepoint.Rollback(ctx); err != nil {
 		return fmt.Errorf("failed to rollback to savepoint: %w", err)
 	}
 
 	fmt.Println("Rolled back to savepoint - second account creation undone")
 
 	// Commit the transaction (only first account should exist)
-	if err := tx.Commit(); err != nil {
+	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("failed to commit: %w", err)
 	}
 

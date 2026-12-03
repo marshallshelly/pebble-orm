@@ -16,16 +16,15 @@ func main() {
 	log.Print("=== Relationships & Eager Loading Example ===\n\n")
 
 	// Connect to database
-	db, err := database.Connect(ctx)
+	qb, err := database.Connect(ctx)
 	if err != nil {
 		log.Fatalf("Failed to connect: %v", err)
 	}
-	defer db.Close()
+	defer qb.Close()
 
 	log.Print("✅ Connected to database\n\n")
 
 	// Create query builder
-	qb := builder.New(db)
 
 	// Example 1: hasMany relationship (Author has many Books)
 	fmt.Println("--- Example 1: hasMany (Author → Books) ---")

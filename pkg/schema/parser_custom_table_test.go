@@ -34,12 +34,10 @@ func TestExtractTableNameFromComment(t *testing.T) {
 		},
 	}
 
-	parser := NewParser()
-
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			modelType := reflect.TypeOf(tt.model)
-			tableName := parser.extractTableName(modelType)
+			tableName := extractTableName(modelType)
 
 			if tableName != tt.expected {
 				t.Errorf("expected table name %q, got %q", tt.expected, tableName)
@@ -92,10 +90,9 @@ func TestParseTableNameFromComment(t *testing.T) {
 }
 
 func TestFullParseWithCustomTableName(t *testing.T) {
-	parser := NewParser()
 
 	// Parse the CustomTableTest struct
-	table, err := parser.Parse(reflect.TypeFor[CustomTableTest]())
+	table, err := Parse(reflect.TypeFor[CustomTableTest]())
 	if err != nil {
 		t.Fatalf("Failed to parse CustomTableTest: %v", err)
 	}

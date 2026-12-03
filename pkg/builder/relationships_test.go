@@ -233,7 +233,7 @@ func TestPreloadAPI(t *testing.T) {
 
 	// Create a query with preloads
 	// We can't actually execute without a DB, but we can test the API
-	db := &DB{db: nil}
+	db := DB(nil)
 	query := Select[Author](db).
 		Preload("Books").
 		Preload("Posts")

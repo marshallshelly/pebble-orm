@@ -20,22 +20,21 @@ go run cmd/postgresql/main.go
 
 | Type | Struct field | Tag |
 |------|-------------|-----|
-| JSONB | `Metadata schema.JSONB` | `po:"metadata,jsonb"` |
+| JSONB | `Metadata map[string]any` | `po:"metadata,jsonb"` |
 | Text array | `Tags []string` | `po:"tags,text[]"` |
 | Integer array | `Prices []int` | `po:"prices,integer[]"` |
-| PgBouncer-safe array | `Days schema.StringArray` | `po:"days,text[]"` |
 | Full-text search | `SearchVec string` | `po:"search_vec,tsvector"` |
 | Geometric point | `Coords string` | `po:"coords,point"` |
 
 ## JSONB in, JSONB out
 
-`schema.JSONB` is a `map[string]any` that marshals on insert and scans back on select:
+A `map[string]any` marshals on insert and scans back on select:
 
 ```go
 doc := models.Document{
     Title:   "PostgreSQL Guide",
     Content: "Complete guide to PostgreSQL features",
-    Metadata: schema.JSONB{
+    Metadata: map[string]any{
         "author": "John Doe",
         "tags":   []string{"database", "postgresql"},
         "views":  1000,
@@ -51,18 +50,16 @@ result, err := builder.Insert[models.Document](qb).
 
 For a typed alternative, point a struct at the column instead — see the root README's JSONB section. For filtering on JSONB contents (`metadata->>'author' = ...`), drop to raw SQL.
 
-## Arrays, two ways
+## Arrays
 
-Native slices work with the default pgx protocol. Behind PgBouncer in `simple_protocol` mode, arrays arrive as text (`{Monday,Tuesday}`) that plain slices can't scan — use the `schema` array types:
+Plain slices work in every pgx exec mode, including `simple_protocol` behind PgBouncer, where pgx decodes the text form (`{Monday,Tuesday}`) itself:
 
 ```go
 schedule := models.Schedule{
     Name: "Work Week",
-    Days: schema.StringArray{"Monday", "Tuesday", "Wednesday", "Thursday", "Friday"},
+    Days: []string{"Monday", "Tuesday", "Wednesday", "Thursday", "Friday"},
 }
 ```
-
-Available: `schema.StringArray`, `Int32Array`, `Int64Array`, `Float64Array`, `BoolArray`.
 
 ## Full-text search and geometry
 

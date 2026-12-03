@@ -6,18 +6,18 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/marshallshelly/pebble-orm/examples/multi-tenancy/internal/models"
 	"github.com/marshallshelly/pebble-orm/pkg/builder"
-	"github.com/marshallshelly/pebble-orm/pkg/schema"
 )
 
 // Service handles GDPR compliance operations
 type Service struct {
-	db *builder.DB
+	db *pgxpool.Pool
 }
 
 // NewService creates a new GDPR service
-func NewService(db *builder.DB) *Service {
+func NewService(db *pgxpool.Pool) *Service {
 	return &Service{db: db}
 }
 
@@ -43,7 +43,7 @@ func (s *Service) LogAudit(ctx context.Context, tenantID, userID, action, resour
 		if err := json.Unmarshal(changesJSON, &jsonbData); err != nil {
 			return fmt.Errorf("failed to unmarshal to JSONB: %w", err)
 		}
-		log.Changes = schema.JSONB(jsonbData)
+		log.Changes = jsonbData
 	}
 
 	_, err := builder.Insert[models.AuditLog](s.db).
@@ -61,8 +61,8 @@ func (s *Service) SoftDeleteUser(ctx context.Context, tenantID, userID, deletedB
 	// Get user before deletion for audit log
 	users, err := builder.Select[models.User](s.db).
 		Where(builder.Eq("id", userID)).
-		And(builder.Eq("tenant_id", tenantID)).
-		And(builder.IsNull("deleted_at")).
+		Where(builder.Eq("tenant_id", tenantID)).
+		Where(builder.IsNull("deleted_at")).
 		All(ctx)
 
 	if err != nil {
@@ -78,8 +78,8 @@ func (s *Service) SoftDeleteUser(ctx context.Context, tenantID, userID, deletedB
 		Set("deleted_at", now).
 		Set("deleted_by", deletedBy).
 		Where(builder.Eq("id", userID)).
-		And(builder.Eq("tenant_id", tenantID)).
-		And(builder.IsNull("deleted_at")).
+		Where(builder.Eq("tenant_id", tenantID)).
+		Where(builder.IsNull("deleted_at")).
 		Exec(ctx)
 
 	if err != nil {
@@ -102,7 +102,7 @@ func (s *Service) AnonymizeUser(ctx context.Context, tenantID, userID, anonymize
 	// Get user before anonymization for audit log
 	users, err := builder.Select[models.User](s.db).
 		Where(builder.Eq("id", userID)).
-		And(builder.Eq("tenant_id", tenantID)).
+		Where(builder.Eq("tenant_id", tenantID)).
 		All(ctx)
 
 	if err != nil {
@@ -132,7 +132,7 @@ func (s *Service) AnonymizeUser(ctx context.Context, tenantID, userID, anonymize
 		Set("anonymized", true).
 		Set("updated_by", anonymizedBy).
 		Where(builder.Eq("id", userID)).
-		And(builder.Eq("tenant_id", tenantID)).
+		Where(builder.Eq("tenant_id", tenantID)).
 		Exec(ctx)
 
 	if err != nil {
@@ -152,45 +152,45 @@ func (s *Service) HardDeleteUser(ctx context.Context, tenantID, userID string) e
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer tx.Rollback(ctx)
 
 	// Delete user's documents
-	_, err = builder.Delete[models.Document](s.db).
+	_, err = builder.Delete[models.Document](tx).
 		Where(builder.Eq("owner_id", userID)).
-		And(builder.Eq("tenant_id", tenantID)).
+		Where(builder.Eq("tenant_id", tenantID)).
 		Exec(ctx)
 	if err != nil {
 		return fmt.Errorf("delete documents failed: %w", err)
 	}
 
 	// Delete data export requests
-	_, err = builder.Delete[models.DataExportRequest](s.db).
+	_, err = builder.Delete[models.DataExportRequest](tx).
 		Where(builder.Eq("user_id", userID)).
-		And(builder.Eq("tenant_id", tenantID)).
+		Where(builder.Eq("tenant_id", tenantID)).
 		Exec(ctx)
 	if err != nil {
 		return fmt.Errorf("delete export requests failed: %w", err)
 	}
 
 	// Delete deletion requests
-	_, err = builder.Delete[models.DeletionRequest](s.db).
+	_, err = builder.Delete[models.DeletionRequest](tx).
 		Where(builder.Eq("user_id", userID)).
-		And(builder.Eq("tenant_id", tenantID)).
+		Where(builder.Eq("tenant_id", tenantID)).
 		Exec(ctx)
 	if err != nil {
 		return fmt.Errorf("delete deletion requests failed: %w", err)
 	}
 
 	// Delete the user (audit logs are kept for compliance)
-	_, err = builder.Delete[models.User](s.db).
+	_, err = builder.Delete[models.User](tx).
 		Where(builder.Eq("id", userID)).
-		And(builder.Eq("tenant_id", tenantID)).
+		Where(builder.Eq("tenant_id", tenantID)).
 		Exec(ctx)
 	if err != nil {
 		return fmt.Errorf("delete user failed: %w", err)
 	}
 
-	return tx.Commit()
+	return tx.Commit(ctx)
 }
 
 // ExportUserData exports all user data in structured format
@@ -201,7 +201,7 @@ func (s *Service) ExportUserData(ctx context.Context, tenantID, userID string) (
 	// Export user profile
 	users, err := builder.Select[models.User](s.db).
 		Where(builder.Eq("id", userID)).
-		And(builder.Eq("tenant_id", tenantID)).
+		Where(builder.Eq("tenant_id", tenantID)).
 		All(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("export user failed: %w", err)
@@ -213,8 +213,8 @@ func (s *Service) ExportUserData(ctx context.Context, tenantID, userID string) (
 	// Export user's documents
 	docs, err := builder.Select[models.Document](s.db).
 		Where(builder.Eq("owner_id", userID)).
-		And(builder.Eq("tenant_id", tenantID)).
-		And(builder.IsNull("deleted_at")).
+		Where(builder.Eq("tenant_id", tenantID)).
+		Where(builder.IsNull("deleted_at")).
 		All(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("export documents failed: %w", err)
@@ -224,8 +224,8 @@ func (s *Service) ExportUserData(ctx context.Context, tenantID, userID string) (
 	// Export consent history from audit logs
 	logs, err := builder.Select[models.AuditLog](s.db).
 		Where(builder.Eq("user_id", userID)).
-		And(builder.Eq("tenant_id", tenantID)).
-		And(builder.Eq("action", "CONSENT_UPDATE")).
+		Where(builder.Eq("tenant_id", tenantID)).
+		Where(builder.Eq("action", "CONSENT_UPDATE")).
 		All(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("export consent history failed: %w", err)
@@ -325,7 +325,7 @@ func (s *Service) UpdateConsent(ctx context.Context, tenantID, userID, consentTy
 		Set(timestampColumn, now).
 		Set("updated_by", updatedBy).
 		Where(builder.Eq("id", userID)).
-		And(builder.Eq("tenant_id", tenantID)).
+		Where(builder.Eq("tenant_id", tenantID)).
 		Exec(ctx)
 
 	if err != nil {
@@ -363,9 +363,9 @@ func (s *Service) CleanupExpiredData(ctx context.Context, tenantID string) error
 		Set("phone", nil).
 		Set("anonymized", true).
 		Where(builder.Eq("tenant_id", tenantID)).
-		And(builder.Lt("created_at", cutoffDate)).
-		And(builder.Eq("anonymized", false)).
-		And(builder.IsNotNull("deleted_at")). // Only anonymize soft-deleted users
+		Where(builder.Lt("created_at", cutoffDate)).
+		Where(builder.Eq("anonymized", false)).
+		Where(builder.IsNotNull("deleted_at")). // Only anonymize soft-deleted users
 		Exec(ctx)
 
 	if err != nil {

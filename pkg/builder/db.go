@@ -1,114 +1,47 @@
 package builder
 
 import (
+	"context"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/marshallshelly/pebble-orm/pkg/registry"
-	"github.com/marshallshelly/pebble-orm/pkg/runtime"
+	"github.com/marshallshelly/pebble-orm/pkg/schema"
 )
 
-// DB wraps runtime.DB and provides query builder methods.
-type DB struct {
-	db *runtime.DB
+// DB is what a query runs on: a *pgxpool.Pool, a *pgx.Conn or a pgx.Tx, so the
+// same builders work inside and outside a transaction.
+type DB interface {
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+	SendBatch(ctx context.Context, b *pgx.Batch) pgx.BatchResults
 }
 
-// New creates a new query builder DB from a runtime DB.
-func New(db *runtime.DB) *DB {
-	return &DB{db: db}
-}
-
-// Runtime returns the underlying runtime.DB.
-func (d *DB) Runtime() *runtime.DB {
-	return d.db
-}
-
-// Select creates a new type-safe SELECT query.
-// Usage: builder.Select[User](db).Where(...).All(ctx)
-func Select[T any](d *DB) *SelectQuery[T] {
-	// Create a zero value of T to get its type
+// tableOf returns T's metadata, registering T on first use. A model that fails
+// to register leaves it nil, and building the query reports that.
+func tableOf[T any]() *schema.TableMetadata {
 	var model T
-
-	// Get or register table metadata
-	table, err := registry.GetOrRegister(model)
-	if err != nil {
-		// Return a query with error state
-		return &SelectQuery[T]{
-			db:    d,
-			table: nil,
-		}
-	}
-
-	return &SelectQuery[T]{
-		db:       d,
-		table:    table,
-		columns:  []string{"*"}, // Default to all columns
-		where:    make([]Condition, 0),
-		joins:    make([]Join, 0),
-		groupBy:  make([]string, 0),
-		having:   make([]Condition, 0),
-		orderBy:  make([]OrderBy, 0),
-		preloads: make([]string, 0),
-	}
+	table, _ := registry.GetOrRegister(model)
+	return table
 }
 
-// Insert creates a new type-safe INSERT query.
-// Usage: builder.Insert[User](db).Values(user).Exec(ctx)
-func Insert[T any](d *DB) *InsertQuery[T] {
-	var model T
-
-	table, err := registry.GetOrRegister(model)
-	if err != nil {
-		return &InsertQuery[T]{
-			db:    d,
-			table: nil,
-		}
-	}
-
-	return &InsertQuery[T]{
-		db:        d,
-		table:     table,
-		values:    make([]T, 0),
-		returning: make([]string, 0),
-	}
+// Select starts a SELECT: builder.Select[User](db).Where(...).All(ctx).
+func Select[T any](db DB) *SelectQuery[T] {
+	return &SelectQuery[T]{db: db, table: tableOf[T]()}
 }
 
-// Update creates a new type-safe UPDATE query.
-// Usage: builder.Update[User](db).Set("name", "John").Where(...).Exec(ctx)
-func Update[T any](d *DB) *UpdateQuery[T] {
-	var model T
-
-	table, err := registry.GetOrRegister(model)
-	if err != nil {
-		return &UpdateQuery[T]{
-			db:    d,
-			table: nil,
-		}
-	}
-
-	return &UpdateQuery[T]{
-		db:        d,
-		table:     table,
-		sets:      make(map[string]interface{}),
-		where:     make([]Condition, 0),
-		returning: make([]string, 0),
-	}
+// Insert starts an INSERT: builder.Insert[User](db).Values(user).Exec(ctx).
+func Insert[T any](db DB) *InsertQuery[T] {
+	return &InsertQuery[T]{db: db, table: tableOf[T]()}
 }
 
-// Delete creates a new type-safe DELETE query.
-// Usage: builder.Delete[User](db).Where(...).Exec(ctx)
-func Delete[T any](d *DB) *DeleteQuery[T] {
-	var model T
+// Update starts an UPDATE: builder.Update[User](db).Set("name", "Ada").Where(...).Exec(ctx).
+func Update[T any](db DB) *UpdateQuery[T] {
+	return &UpdateQuery[T]{db: db, table: tableOf[T](), sets: map[string]interface{}{}}
+}
 
-	table, err := registry.GetOrRegister(model)
-	if err != nil {
-		return &DeleteQuery[T]{
-			db:    d,
-			table: nil,
-		}
-	}
-
-	return &DeleteQuery[T]{
-		db:        d,
-		table:     table,
-		where:     make([]Condition, 0),
-		returning: make([]string, 0),
-	}
+// Delete starts a DELETE: builder.Delete[User](db).Where(...).Exec(ctx).
+func Delete[T any](db DB) *DeleteQuery[T] {
+	return &DeleteQuery[T]{db: db, table: tableOf[T]()}
 }

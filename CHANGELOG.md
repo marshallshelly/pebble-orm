@@ -7,6 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Query builders take a `builder.DB`: a `*pgxpool.Pool`, `*pgx.Conn` or
+  `pgx.Tx`. Pass the pool where you passed `builder.New(db)`.
+- Inside a transaction, use the same builders with the `pgx.Tx`; every exec
+  method takes a `ctx`.
+- A savepoint is pgx's nested `tx.Begin(ctx)`.
+- `loader.LoadModelsFromPath` takes a register function instead of a
+  `ModelRegistrar`.
+- `schema.Parse` replaces `schema.NewParser().Parse`.
+- `schema.GoTypeToPostgreSQL` replaces `TypeMapper`.
+- `registry.AllTables` replaces `All`, `AllNames` and `GetAllTables`.
+
+### Removed
+
+- The `runtime` package. Connect with `pgxpool.New`.
+- `builder.New`, `builder.Tx` and `TxSelect`, `TxInsert`, `TxUpdate` and
+  `TxDelete`.
+- `And` on the builders. Use `Where`.
+- `schema.JSONB`, `JSONBArray`, `JSONBStruct` and the `schema` array types.
+  Plain maps, structs and slices work in every exec mode.
+- `schema.Point`, `schema.Circle` and the composite type helpers. Use
+  `pgtype.Point` and `pgtype.Circle`.
+- `schema.ValidateDefaultValue`, `ParsePostgreSQLType` and
+  `TypeMapper.RegisterType`.
+- The SQL string helpers in `builder`, such as `Abs`, `Round`, `DateTrunc`,
+  `ArrayAgg`, `JSONBPath` and `ToTSQuery`. Write the expression in `Columns`.
+- `registry.Registry`, `NewRegistry`, `Has` and `HasTable`.
+- `migration.Executor.RollbackLast`. Use `Rollback`.
+
 ## [1.29.3] - 2026-12-03
 
 ### Fixed

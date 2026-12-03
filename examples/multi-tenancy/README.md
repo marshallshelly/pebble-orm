@@ -26,7 +26,7 @@ go run cmd/multi-tenancy/main.go        # serves on :3000, override with PORT
 | Database-per-tenant connection manager (`TenantManager`) as the alternative pattern | `internal/database/db.go` |
 | Consent management, audit logging, soft delete, anonymization, data export, hard delete in a transaction | `internal/gdpr/service.go` |
 | Fiber handlers wiring it all to REST endpoints | `cmd/multi-tenancy/main.go` |
-| `schema.JSONB` column for before/after change diffs in audit logs | `AuditLog.Changes` |
+| `map[string]any` JSONB column for before/after change diffs in audit logs | `AuditLog.Changes` |
 
 ## Tenant isolation
 

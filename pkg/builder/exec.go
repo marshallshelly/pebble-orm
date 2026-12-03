@@ -8,44 +8,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/marshallshelly/pebble-orm/pkg/schema"
 )
-
-// queryExecutor is the shared execution surface used by every query builder.
-// It is satisfied by *runtime.DB (the pool) directly and by pgx.Tx through
-// txExecutor, so the SELECT/INSERT/UPDATE/DELETE build and execution logic is
-// written once and reused by both the connection-pool and transaction paths.
-type queryExecutor interface {
-	Query(ctx context.Context, sql string, args ...interface{}) (pgx.Rows, error)
-	QueryRow(ctx context.Context, sql string, args ...interface{}) pgx.Row
-	Exec(ctx context.Context, sql string, args ...interface{}) (int64, error)
-	SendBatch(ctx context.Context, b *pgx.Batch) pgx.BatchResults
-}
-
-// txExecutor adapts a pgx.Tx to queryExecutor, converting the CommandTag from
-// Exec into the affected-row count the builders expose.
-type txExecutor struct{ tx pgx.Tx }
-
-func (t txExecutor) Query(ctx context.Context, sql string, args ...interface{}) (pgx.Rows, error) {
-	return t.tx.Query(ctx, sql, args...)
-}
-
-func (t txExecutor) QueryRow(ctx context.Context, sql string, args ...interface{}) pgx.Row {
-	return t.tx.QueryRow(ctx, sql, args...)
-}
-
-func (t txExecutor) SendBatch(ctx context.Context, b *pgx.Batch) pgx.BatchResults {
-	return t.tx.SendBatch(ctx, b)
-}
-
-func (t txExecutor) Exec(ctx context.Context, sql string, args ...interface{}) (int64, error) {
-	tag, err := t.tx.Exec(ctx, sql, args...)
-	if err != nil {
-		return 0, err
-	}
-	return tag.RowsAffected(), nil
-}
 
 // ---- Shared SQL builders -------------------------------------------------
 
@@ -408,8 +372,8 @@ func toAnySlice[T any](values []T) []interface{} {
 // queryRows scans every row of the query into a []T, then loads any preloads
 // through the same executor (so it works inside a transaction). Result rows are
 // closed before preload queries, which a single-connection transaction requires.
-func queryRows[T any](ctx context.Context, exec queryExecutor, table *schema.TableMetadata, sqlStr string, args []interface{}, preloads []string) ([]T, error) {
-	rows, err := exec.Query(ctx, sqlStr, args...)
+func queryRows[T any](ctx context.Context, db DB, table *schema.TableMetadata, sqlStr string, args []interface{}, preloads []string) ([]T, error) {
+	rows, err := db.Query(ctx, sqlStr, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -430,7 +394,7 @@ func queryRows[T any](ctx context.Context, exec queryExecutor, table *schema.Tab
 
 	if len(preloads) > 0 && len(results) > 0 {
 		rows.Close()
-		loader := &relationshipLoader{exec: exec, table: table, preloads: preloads}
+		loader := &relationshipLoader{exec: db, table: table, preloads: preloads}
 		if err := loader.loadRelationships(ctx, &results); err != nil {
 			return nil, err
 		}
@@ -439,11 +403,12 @@ func queryRows[T any](ctx context.Context, exec queryExecutor, table *schema.Tab
 }
 
 // execWrite runs a write statement, returning the affected/returned row count.
-func execWrite(ctx context.Context, exec queryExecutor, sqlStr string, args []interface{}, hasReturning bool) (int64, error) {
+func execWrite(ctx context.Context, db DB, sqlStr string, args []interface{}, hasReturning bool) (int64, error) {
 	if !hasReturning {
-		return exec.Exec(ctx, sqlStr, args...)
+		tag, err := db.Exec(ctx, sqlStr, args...)
+		return tag.RowsAffected(), err
 	}
-	rows, err := exec.Query(ctx, sqlStr, args...)
+	rows, err := db.Query(ctx, sqlStr, args...)
 	if err != nil {
 		return 0, err
 	}
@@ -456,9 +421,9 @@ func execWrite(ctx context.Context, exec queryExecutor, sqlStr string, args []in
 }
 
 // queryCount runs a COUNT(*) statement.
-func queryCount(ctx context.Context, exec queryExecutor, sqlStr string, args []interface{}) (int64, error) {
+func queryCount(ctx context.Context, db DB, sqlStr string, args []interface{}) (int64, error) {
 	var count int64
-	if err := exec.QueryRow(ctx, sqlStr, args...).Scan(&count); err != nil {
+	if err := db.QueryRow(ctx, sqlStr, args...).Scan(&count); err != nil {
 		return 0, err
 	}
 	return count, nil

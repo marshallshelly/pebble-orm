@@ -14,8 +14,7 @@ func TestTimestampParsing(t *testing.T) {
 		UpdatedAt time.Time `po:"updated_at,timestamptz,default(NOW()),notNull"`
 	}
 
-	parser := NewParser()
-	metadata, err := parser.Parse(reflect.TypeFor[TestModel]())
+	metadata, err := Parse(reflect.TypeFor[TestModel]())
 	if err != nil {
 		t.Fatalf("Failed to parse struct: %v", err)
 	}
@@ -58,8 +57,7 @@ func TestTimeTypeMapping(t *testing.T) {
 		NullablePtr *time.Time `po:"nullable_ptr"`
 	}
 
-	parser := NewParser()
-	metadata, err := parser.Parse(reflect.TypeFor[TestModel]())
+	metadata, err := Parse(reflect.TypeFor[TestModel]())
 	if err != nil {
 		t.Fatalf("Failed to parse struct: %v", err)
 	}
@@ -102,8 +100,7 @@ func TestTimestampDefaults(t *testing.T) {
 		NoDefault        time.Time `po:"no_default,timestamptz"`
 	}
 
-	parser := NewParser()
-	metadata, err := parser.Parse(reflect.TypeFor[TestModel]())
+	metadata, err := Parse(reflect.TypeFor[TestModel]())
 	if err != nil {
 		t.Fatalf("Failed to parse struct: %v", err)
 	}

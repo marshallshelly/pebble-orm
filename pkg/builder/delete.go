@@ -10,12 +10,6 @@ func (q *DeleteQuery[T]) Where(condition Condition) *DeleteQuery[T] {
 	return q
 }
 
-// And adds an AND condition.
-func (q *DeleteQuery[T]) And(condition Condition) *DeleteQuery[T] {
-	condition.Logic = LogicAnd
-	return q.Where(condition)
-}
-
 // Or adds an OR condition.
 func (q *DeleteQuery[T]) Or(condition Condition) *DeleteQuery[T] {
 	condition.Logic = LogicOr
@@ -43,7 +37,7 @@ func (q *DeleteQuery[T]) Exec(ctx context.Context) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	return execWrite(ctx, q.db.db, sql, args, len(q.returning) > 0)
+	return execWrite(ctx, q.db, sql, args, len(q.returning) > 0)
 }
 
 // ExecReturning executes the DELETE and returns the deleted rows.
@@ -55,5 +49,5 @@ func (q *DeleteQuery[T]) ExecReturning(ctx context.Context) ([]T, error) {
 	if err != nil {
 		return nil, err
 	}
-	return queryRows[T](ctx, q.db.db, q.table, sql, args, nil)
+	return queryRows[T](ctx, q.db, q.table, sql, args, nil)
 }

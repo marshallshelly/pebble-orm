@@ -45,7 +45,7 @@ func TestWindowInSelectToSQL(t *testing.T) {
 	if err := registry.Register(Sale{}); err != nil {
 		t.Fatal(err)
 	}
-	db := New(nil)
+	db := DB(nil)
 	sql, _, err := Select[Sale](db).
 		Columns("product_id", "amount",
 			SumOver("amount").PartitionBy("product_id").OrderByAsc("id").As("running_total")).

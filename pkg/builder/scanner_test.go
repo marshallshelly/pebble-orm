@@ -70,7 +70,7 @@ type scanModel struct {
 	scanAudit
 	ID       int
 	Name     string
-	Tags     schema.StringArray
+	Tags     tagList
 	Settings *scanSettings
 	hidden   string
 }
@@ -199,3 +199,9 @@ func BenchmarkRowScanner(b *testing.B) {
 		}
 	}
 }
+
+// tagList is a named slice with its own Scan, like a user's array type. The
+// scanner must decode it natively, so its Scan is never called.
+type tagList []string
+
+func (*tagList) Scan(any) error { return errors.New("tagList.Scan must not be called") }

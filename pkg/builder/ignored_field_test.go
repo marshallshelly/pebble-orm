@@ -13,7 +13,7 @@ type ignoredFieldWidget struct {
 }
 
 func TestInsertLeavesOutIgnoredFields(t *testing.T) {
-	sql, args, err := Insert[ignoredFieldWidget](New(nil)).
+	sql, args, err := Insert[ignoredFieldWidget](DB(nil)).
 		Values(ignoredFieldWidget{Name: "x", CarerCount: 4, Note: "n"}).
 		Returning("*").ToSQL()
 	if err != nil {
@@ -28,7 +28,7 @@ func TestInsertLeavesOutIgnoredFields(t *testing.T) {
 }
 
 func TestInsertManyLeavesOutIgnoredFields(t *testing.T) {
-	sql, args, err := Insert[ignoredFieldWidget](New(nil)).
+	sql, args, err := Insert[ignoredFieldWidget](DB(nil)).
 		Values(ignoredFieldWidget{Name: "x"}, ignoredFieldWidget{Name: "y", CarerCount: 2}).
 		ToSQL()
 	if err != nil {

@@ -330,17 +330,6 @@ func TestTSMatchInjection(t *testing.T) {
 	}
 }
 
-func TestJSONBPathEscaping(t *testing.T) {
-	// A single quote in a path segment must be escaped, not break the literal.
-	got := JSONBPathText("data", "a'b")
-	if got != "data->>'a''b'" {
-		t.Errorf("got %q, want single quote doubled", got)
-	}
-	if got := ToTSQuery("a'b"); got != "to_tsquery('a''b')" {
-		t.Errorf("ToTSQuery: got %q, want single quote doubled", got)
-	}
-}
-
 // TestPlaceholderNumbering verifies parameters stay sequentially numbered and
 // aligned with the args slice across WHERE + HAVING + subquery + join clauses.
 // Regressions for the $1-collision bugs fixed in v1.17.4.
