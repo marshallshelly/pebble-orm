@@ -53,6 +53,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   silent drop.
 - `pebble generate` reports an embedded struct from another package instead
   of dropping its columns.
+- The runtime parser finds a model's source file inside a Go module, so
+  `// table_name:` and the table-level `index`, `unique`, `check`, `domain`
+  and `exclude` comments are read from any directory of the module.
 - The postgresql example scans `tsvector` and `point` through
   `pgtype.TSVector` and `pgtype.Point`; pgx 5.9+ can't read them into a
   `string`.

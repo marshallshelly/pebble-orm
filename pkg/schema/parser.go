@@ -227,6 +227,10 @@ func findSourceFile(pkgPath, structName string) (string, error) {
 		wd, // First, try current working directory (handles main package and local packages)
 	}
 
+	if dir, ok := moduleDir(wd, pkgPath); ok {
+		possiblePaths = append(possiblePaths, dir)
+	}
+
 	// For non-main packages, add traditional Go paths
 	if pkgPath != "" && pkgPath != "main" {
 		possiblePaths = append(possiblePaths,
@@ -254,6 +258,30 @@ func findSourceFile(pkgPath, structName string) (string, error) {
 		}
 	}
 	return "", fmt.Errorf("source file not found for %s.%s", pkgPath, structName)
+}
+
+// moduleDir maps an import path inside the module that contains dir to the
+// package's directory.
+func moduleDir(dir, pkgPath string) (string, bool) {
+	for {
+		if data, err := os.ReadFile(filepath.Join(dir, "go.mod")); err == nil {
+			for line := range strings.Lines(string(data)) {
+				fields := strings.Fields(line)
+				if len(fields) == 2 && fields[0] == "module" {
+					mod := strings.Trim(fields[1], `"`)
+					if rest, ok := strings.CutPrefix(pkgPath, mod); ok && (rest == "" || rest[0] == '/') {
+						return filepath.Join(dir, filepath.FromSlash(rest)), true
+					}
+				}
+			}
+			return "", false
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return "", false
+		}
+		dir = parent
+	}
 }
 
 // extractTableNameFromFile parses a Go source file and extracts the table name from comments.
