@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.30.0] - 2026-12-03
+
 ### Added
 
 - An untagged struct embedded by value contributes its columns to the table
@@ -1138,7 +1140,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - golangci-lint integration.
 - GoReleaser configuration for multi-platform releases.
 
-[unreleased]: https://github.com/marshallshelly/pebble-orm/compare/v1.29.3...HEAD
+[unreleased]: https://github.com/marshallshelly/pebble-orm/compare/v1.30.0...HEAD
+[1.30.0]: https://github.com/marshallshelly/pebble-orm/compare/v1.29.3...v1.30.0
 [1.29.3]: https://github.com/marshallshelly/pebble-orm/compare/v1.29.2...v1.29.3
 [1.29.2]: https://github.com/marshallshelly/pebble-orm/compare/v1.29.1...v1.29.2
 [1.29.1]: https://github.com/marshallshelly/pebble-orm/compare/v1.29.0...v1.29.1
