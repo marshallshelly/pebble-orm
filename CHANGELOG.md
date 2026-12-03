@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- An untagged struct embedded by value contributes its columns to the table
+  that embeds it, in both the runtime parser and `pebble generate`.
+- `pebble generate` resolves an embedded struct declared in another file of
+  the same package, and does not treat it as a table of its own.
+
 ### Changed
 
 - Query builders take a `builder.DB`: a `*pgxpool.Pool`, `*pgx.Conn` or
@@ -36,6 +43,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `ArrayAgg`, `JSONBPath` and `ToTSQuery`. Write the expression in `Columns`.
 - `registry.Registry`, `NewRegistry`, `Has` and `HasTable`.
 - `migration.Executor.RollbackLast`. Use `Rollback`.
+- `schema.ParseRelationships`. `schema.Parse` returns relationships.
+
+### Fixed
+
+- Columns of an embedded struct were silently missing from the table and
+  every migration.
+- Embedding a struct with columns as a pointer is an error instead of a
+  silent drop.
+- `pebble generate` reports an embedded struct from another package instead
+  of dropping its columns.
+- The postgresql example scans `tsvector` and `point` through
+  `pgtype.TSVector` and `pgtype.Point`; pgx 5.9+ can't read them into a
+  `string`.
+- The multi-tenancy example stores who acted as `text`, so its `admin` and
+  `system` callers no longer fail the uuid columns.
 
 ## [1.29.3] - 2026-12-03
 

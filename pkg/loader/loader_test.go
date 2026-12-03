@@ -29,9 +29,7 @@ func TestBuildTableMetadataFromAST_UniqueConstraints(t *testing.T) {
 			},
 		},
 	}
-	structType := &ast.StructType{Fields: fields}
-
-	table, err := buildTableMetadataFromAST("users", structType, sqlImports{})
+	table, err := buildTableMetadataFromAST("users", astFields(fields))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,9 +82,7 @@ func TestBuildTableMetadataFromAST_NoUniqueNoConstraint(t *testing.T) {
 			},
 		},
 	}
-	structType := &ast.StructType{Fields: fields}
-
-	table, err := buildTableMetadataFromAST("items", structType, sqlImports{})
+	table, err := buildTableMetadataFromAST("items", astFields(fields))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -327,4 +323,12 @@ func TestGetSQLTypeFromOptions_WithSize(t *testing.T) {
 			}
 		})
 	}
+}
+
+func astFields(list *ast.FieldList) []astField {
+	out := make([]astField, len(list.List))
+	for i, f := range list.List {
+		out[i] = astField{Field: f}
+	}
+	return out
 }

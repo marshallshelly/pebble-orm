@@ -51,8 +51,11 @@ func Parse(modelType reflect.Type) (*TableMetadata, error) {
 		Indexes:     make([]IndexMetadata, 0),
 		Constraints: make([]ConstraintMetadata, 0),
 	}
-	// Parse fields
-	for field := range modelType.Fields() {
+	fields, err := modelFields(modelType)
+	if err != nil {
+		return nil, err
+	}
+	for _, field := range fields {
 		// Skip unexported fields
 		if !field.IsExported() {
 			continue
@@ -77,7 +80,7 @@ func Parse(modelType reflect.Type) (*TableMetadata, error) {
 			continue
 		}
 		// Create column metadata
-		column := createColumnMetadata(field, tagOpts, field.Index[0])
+		column := createColumnMetadata(field, tagOpts, len(table.Columns))
 		// Handle primary key
 		if tagOpts.Has("primaryKey") {
 			if table.PrimaryKey == nil {
@@ -100,7 +103,7 @@ func Parse(modelType reflect.Type) (*TableMetadata, error) {
 	table.Constraints = append(table.Constraints, CheckConstraintsFor(table.Name, table.Columns)...)
 
 	// Parse column-level indexes from tags
-	if err := parseColumnIndexes(modelType, table); err != nil {
+	if err := parseColumnIndexes(fields, table); err != nil {
 		return nil, fmt.Errorf("failed to parse column indexes: %w", err)
 	}
 
@@ -108,12 +111,12 @@ func Parse(modelType reflect.Type) (*TableMetadata, error) {
 	table.EnumTypes = CollectEnumTypes(table.Columns)
 
 	// Parse foreign keys from tags
-	if err := parseForeignKeys(modelType, table); err != nil {
+	if err := parseForeignKeys(fields, table); err != nil {
 		return nil, fmt.Errorf("failed to parse foreign keys: %w", err)
 	}
 
 	// Parse relationships
-	if err := ParseRelationships(modelType, table); err != nil {
+	if err := parseRelationships(fields, table); err != nil {
 		return nil, fmt.Errorf("failed to parse relationships: %w", err)
 	}
 
@@ -124,6 +127,40 @@ func Parse(modelType reflect.Type) (*TableMetadata, error) {
 
 	// Cache the result
 	return table, nil
+}
+
+// modelFields returns t's fields in declaration order, with each untagged struct
+// embedded by value replaced by its own fields, which Go promotes to t.
+func modelFields(t reflect.Type) ([]reflect.StructField, error) {
+	var out []reflect.StructField
+	for f := range t.Fields() {
+		if !f.Anonymous || f.Tag.Get(StructTagKey) != "" {
+			out = append(out, f)
+			continue
+		}
+		switch {
+		case f.Type.Kind() == reflect.Struct:
+			inner, err := modelFields(f.Type)
+			if err != nil {
+				return nil, err
+			}
+			for _, g := range inner {
+				g.Index = append([]int{f.Index[0]}, g.Index...)
+				out = append(out, g)
+			}
+		case f.Type.Kind() == reflect.Pointer && f.Type.Elem().Kind() == reflect.Struct:
+			inner, err := modelFields(f.Type.Elem())
+			if err != nil {
+				return nil, err
+			}
+			for _, g := range inner {
+				if g.Tag.Get(StructTagKey) != "" {
+					return nil, fmt.Errorf("embed %s by value, not as a pointer: its columns are read and written through it", f.Type.Elem().Name())
+				}
+			}
+		}
+	}
+	return out, nil
 }
 
 // extractTableName extracts the table name from struct type.
@@ -705,8 +742,8 @@ func extractBalancedParens(s string) (content, remaining string) {
 
 // parseForeignKeys extracts foreign key constraints from struct tags via the
 // shared ColumnForeignKey.
-func parseForeignKeys(modelType reflect.Type, table *TableMetadata) error {
-	for field := range modelType.Fields() {
+func parseForeignKeys(fields []reflect.StructField, table *TableMetadata) error {
+	for _, field := range fields {
 		tag := field.Tag.Get(StructTagKey)
 		if tag == "" || tag == "-" {
 			continue
@@ -728,8 +765,8 @@ func parseForeignKeys(modelType reflect.Type, table *TableMetadata) error {
 //   - `po:"column,type,index(name)"` - named index
 //   - `po:"column,type,index(name,gin)"` - named index with type
 //   - `po:"column,type,index(name,btree,desc)"` - with ordering
-func parseColumnIndexes(modelType reflect.Type, table *TableMetadata) error {
-	for field := range modelType.Fields() {
+func parseColumnIndexes(fields []reflect.StructField, table *TableMetadata) error {
+	for _, field := range fields {
 		if !field.IsExported() {
 			continue
 		}

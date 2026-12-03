@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/marshallshelly/pebble-orm/examples/postgresql/internal/database"
 	"github.com/marshallshelly/pebble-orm/examples/postgresql/internal/models"
 	"github.com/marshallshelly/pebble-orm/pkg/builder"
@@ -157,23 +158,23 @@ func exampleFullTextSearch(ctx context.Context, qb builder.DB) {
 	fmt.Println("  Example SQL:")
 	fmt.Println("  UPDATE documents SET search_vec = to_tsvector(content)")
 	fmt.Println("  SELECT * FROM documents WHERE search_vec @@ to_tsquery('postgresql')")
-	fmt.Println("  Note: Use raw SQL or builder.Raw() for FTS queries")
+	fmt.Println("  Note: Query it with builder.TSMatch(\"search_vec\", \"postgresql\")")
 }
 
 func exampleGeometric(ctx context.Context, qb builder.DB) {
 	location := models.Location{
 		Name:   "San Francisco",
-		Coords: "(37.7749,-122.4194)", // Point format
+		Coords: pgtype.Point{P: pgtype.Vec2{X: 37.7749, Y: -122.4194}, Valid: true},
 	}
 
-	_, err := builder.Insert[models.Location](qb).Values(location).Exec(ctx)
+	result, err := builder.Insert[models.Location](qb).Values(location).Returning("*").ExecReturning(ctx)
 	if err != nil {
 		log.Printf("Insert failed: %v\n", err)
 		return
 	}
 
 	fmt.Println("✅ Created location with geometric point")
-	fmt.Printf("  Name: %s\n", location.Name)
-	fmt.Printf("  Coords: %s\n", location.Coords)
+	fmt.Printf("  Name: %s\n", result[0].Name)
+	fmt.Printf("  Coords: (%g, %g)\n", result[0].Coords.P.X, result[0].Coords.P.Y)
 	fmt.Println("  Note: Use geometric operators like <->, &&, @> for queries")
 }

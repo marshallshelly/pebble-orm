@@ -5,18 +5,9 @@ import (
 	"reflect"
 )
 
-// ParseRelationships extracts relationship metadata from struct fields.
-func ParseRelationships(modelType reflect.Type, table *TableMetadata) error {
-	for modelType.Kind() == reflect.Pointer {
-		modelType = modelType.Elem()
-	}
-
-	if modelType.Kind() != reflect.Struct {
-		return fmt.Errorf("model must be a struct")
-	}
-
-	for field := range modelType.Fields() {
-
+// parseRelationships extracts relationship metadata from struct fields.
+func parseRelationships(fields []reflect.StructField, table *TableMetadata) error {
+	for _, field := range fields {
 		if !field.IsExported() {
 			continue
 		}

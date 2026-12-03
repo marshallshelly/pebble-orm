@@ -158,6 +158,22 @@ Format: `po:"column_name,option1,option2(value)"`. First element is always the c
 | Relationships | `belongsTo`, `hasOne`, `hasMany`, `manyToMany` + `foreignKey(...)`, `references(...)`, `joinTable(...)` |
 | Excluded | `po:"-"` keeps a field out of the schema and every query, like `json:"-"` |
 
+An untagged struct embedded by value contributes its columns to the table that embeds it, in declaration order, so shared fields can live in one base struct:
+
+```go
+type Audit struct {
+    CreatedAt time.Time  `po:"created_at,timestamptz,default(NOW()),notNull"`
+    DeletedAt *time.Time `po:"deleted_at,timestamptz"`
+}
+
+type Invoice struct {
+    ID int64 `po:"id,primaryKey,serial"`
+    Audit
+}
+```
+
+Embed it by value, not as `*Audit`. `pebble generate` reads source, so it needs the base struct declared in the same package as the models; it stops with an error rather than drop the columns of one it can't see.
+
 Column-level `check(expr)` becomes a named CHECK constraint (`{table}_{column}_check`); multi-column CHECK and exclusion constraints are table-level comment directives:
 
 ```go

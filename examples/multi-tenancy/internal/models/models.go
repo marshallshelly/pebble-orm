@@ -9,13 +9,13 @@ import (
 type GDPRMetadata struct {
 	// Audit trail - who and when created/updated (GDPR Article 5 - Accountability)
 	CreatedAt time.Time `po:"created_at,timestamptz,default(NOW()),notNull"`
-	CreatedBy *string   `po:"created_by,uuid"`
+	CreatedBy *string   `po:"created_by,text"`
 	UpdatedAt time.Time `po:"updated_at,timestamptz,default(NOW()),notNull"`
-	UpdatedBy *string   `po:"updated_by,uuid"`
+	UpdatedBy *string   `po:"updated_by,text"`
 
 	// Soft delete for audit trail (GDPR Article 17 - Right to Erasure)
 	DeletedAt *time.Time `po:"deleted_at,timestamptz"`
-	DeletedBy *string    `po:"deleted_by,uuid"`
+	DeletedBy *string    `po:"deleted_by,text"`
 
 	// Data retention (GDPR Article 5 - Storage limitation)
 	RetainUntil *time.Time `po:"retain_until,timestamptz"`
@@ -93,7 +93,7 @@ type AuditLog struct {
 	TenantID string `po:"tenant_id,uuid,notNull,index"`
 
 	// Who, What, When, Where
-	UserID     string `po:"user_id,uuid,notNull,index"`
+	UserID     string `po:"user_id,text,notNull,index"`
 	Action     string `po:"action,varchar(50),notNull"`    // CREATE, READ, UPDATE, DELETE, EXPORT, ANONYMIZE
 	Resource   string `po:"resource,varchar(100),notNull"` // users, documents, etc.
 	ResourceID string `po:"resource_id,uuid,notNull,index"`
@@ -141,7 +141,7 @@ type DeletionRequest struct {
 	RequestType string `po:"request_type,varchar(50),default('user'),notNull"` // user, tenant
 
 	// Legal compliance
-	ApprovedBy *string    `po:"approved_by,uuid"`
+	ApprovedBy *string    `po:"approved_by,text"`
 	ApprovedAt *time.Time `po:"approved_at,timestamptz"`
 
 	CompletedAt *time.Time `po:"completed_at,timestamptz"`

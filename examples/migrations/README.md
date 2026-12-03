@@ -35,7 +35,7 @@ Two small models ([internal/models/models.go](internal/models/models.go)) — `P
 
 | Stage | API | What it does |
 |-------|-----|--------------|
-| Introspect | `migration.NewIntrospector(db.Pool()).IntrospectSchema(ctx)` | Live schema from `information_schema` |
+| Introspect | `migration.NewIntrospector(db).IntrospectSchema(ctx)` | Live schema from `information_schema` |
 | Code schema | `registry.AllTables()` | Schema from your registered structs |
 | Diff | `migration.NewDiffer().Compare(codeSchema, dbSchema)` | Tables added/dropped/modified, down to columns, indexes, FKs |
 | Plan | `migration.NewPlanner().GenerateMigration(diff)` | Up + down SQL, `IF NOT EXISTS` by default |
@@ -44,7 +44,7 @@ Two small models ([internal/models/models.go](internal/models/models.go)) — `P
 The core loop from [cmd/migrations/main.go](cmd/migrations/main.go):
 
 ```go
-introspector := migration.NewIntrospector(db.Pool())
+introspector := migration.NewIntrospector(db)
 dbSchema, err := introspector.IntrospectSchema(ctx)
 
 codeSchema := registry.AllTables()

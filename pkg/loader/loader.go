@@ -55,11 +55,39 @@ func LoadModelsFromPath(path string, register func(*schema.TableMetadata) error)
 		return 0, fmt.Errorf("no .go files found in %s", path)
 	}
 
-	// Parse all files and collect struct definitions
-	modelsRegistered := 0
+	// Parse every file first: an embedded struct may be declared in another
+	// file of the same package (directory).
+	fset := token.NewFileSet()
+	nodes := make([]*ast.File, len(filesToParse))
+	pkgs := map[string]map[string]*structDecl{}
+	for i, file := range filesToParse {
+		node, err := parser.ParseFile(fset, file, nil, parser.ParseComments)
+		if err != nil {
+			return 0, fmt.Errorf("failed to load models from %s: failed to parse file: %w", file, err)
+		}
+		nodes[i] = node
+		dir := filepath.Dir(file)
+		if pkgs[dir] == nil {
+			pkgs[dir] = map[string]*structDecl{}
+		}
+		imports := sqlPkgImports(node)
+		for name, st := range structTypes(node) {
+			pkgs[dir][name] = &structDecl{st: st, imports: imports}
+		}
+	}
+	for _, pkg := range pkgs {
+		for _, decl := range pkg {
+			for _, f := range decl.st.Fields.List {
+				if inner := embeddedDecl(f, pkg); inner != nil {
+					inner.embedded = true
+				}
+			}
+		}
+	}
 
-	for _, file := range filesToParse {
-		count, err := loadModelsFromFile(file, register)
+	modelsRegistered := 0
+	for i, file := range filesToParse {
+		count, err := loadModelsFromFile(nodes[i], pkgs[filepath.Dir(file)], register)
 		if err != nil {
 			return modelsRegistered, fmt.Errorf("failed to load models from %s: %w", file, err)
 		}
@@ -69,15 +97,97 @@ func LoadModelsFromPath(path string, register func(*schema.TableMetadata) error)
 	return modelsRegistered, nil
 }
 
-// loadModelsFromFile parses a single Go file and registers structs with pebble tags
-func loadModelsFromFile(filename string, register func(*schema.TableMetadata) error) (int, error) {
-	fset := token.NewFileSet()
-	node, err := parser.ParseFile(fset, filename, nil, parser.ParseComments)
-	if err != nil {
-		return 0, fmt.Errorf("failed to parse file: %w", err)
-	}
+// structDecl is a struct type declared in a package being loaded.
+type structDecl struct {
+	st       *ast.StructType
+	imports  sqlImports // of the file that declares it
+	embedded bool       // embedded in another struct, so not a table itself
+}
 
-	sqlImports := sqlPkgImports(node)
+// astField is a struct field with the database/sql imports of its own file.
+type astField struct {
+	*ast.Field
+	imports sqlImports
+}
+
+// structTypes returns the struct types a file declares, by name.
+func structTypes(node *ast.File) map[string]*ast.StructType {
+	out := map[string]*ast.StructType{}
+	for _, decl := range node.Decls {
+		if genDecl, ok := decl.(*ast.GenDecl); ok && genDecl.Tok == token.TYPE {
+			for _, spec := range genDecl.Specs {
+				if ts, ok := spec.(*ast.TypeSpec); ok {
+					if st, ok := ts.Type.(*ast.StructType); ok && st.Fields != nil {
+						out[ts.Name.Name] = st
+					}
+				}
+			}
+		}
+	}
+	return out
+}
+
+// embeddedDecl returns the same-package struct an untagged embedded field
+// names, or nil.
+func embeddedDecl(f *ast.Field, pkg map[string]*structDecl) *structDecl {
+	if len(f.Names) > 0 || poTag(f) != "" {
+		return nil
+	}
+	typ := f.Type
+	if star, ok := typ.(*ast.StarExpr); ok {
+		typ = star.X
+	}
+	if id, ok := typ.(*ast.Ident); ok {
+		return pkg[id.Name]
+	}
+	return nil
+}
+
+// poTag returns a field's po tag, or "".
+func poTag(f *ast.Field) string {
+	if f.Tag == nil {
+		return ""
+	}
+	return parseStructTag(unquoteTag(f.Tag.Value)).Get(schema.StructTagKey)
+}
+
+// flattenFields returns st's fields in declaration order, with each untagged
+// struct embedded by value replaced by its own fields, as reflection sees
+// them. It also returns embedded structs from other packages, whose fields
+// the source in hand does not show.
+func flattenFields(st *ast.StructType, imports sqlImports, pkg map[string]*structDecl) (fields []astField, foreign []string, err error) {
+	for _, f := range st.Fields.List {
+		if len(f.Names) > 0 || poTag(f) != "" {
+			fields = append(fields, astField{f, imports})
+			continue
+		}
+		if sel, ok := f.Type.(*ast.SelectorExpr); ok {
+			foreign = append(foreign, fmt.Sprintf("%s.%s", sel.X, sel.Sel.Name))
+			continue
+		}
+		decl := embeddedDecl(f, pkg)
+		if decl == nil {
+			continue
+		}
+		inner, innerForeign, err := flattenFields(decl.st, decl.imports, pkg)
+		if err != nil {
+			return nil, nil, err
+		}
+		if _, ptr := f.Type.(*ast.StarExpr); ptr {
+			if hasPebbleTags(inner) {
+				return nil, nil, fmt.Errorf("embed %s by value, not as a pointer: its columns are read and written through it", astTypeName(f.Type))
+			}
+			continue
+		}
+		fields = append(fields, inner...)
+		foreign = append(foreign, innerForeign...)
+	}
+	return fields, foreign, nil
+}
+
+// loadModelsFromFile registers the structs with pebble tags that one parsed
+// file declares. pkg holds every struct of the file's package.
+func loadModelsFromFile(node *ast.File, pkg map[string]*structDecl, register func(*schema.TableMetadata) error) (int, error) {
 	modelsRegistered := 0
 
 	// Iterate through declarations
@@ -93,17 +203,21 @@ func loadModelsFromFile(filename string, register func(*schema.TableMetadata) er
 				continue
 			}
 
-			structType, ok := typeSpec.Type.(*ast.StructType)
-			if !ok {
-				continue
-			}
-
-			// Check if struct has pebble tags
-			if !hasPebbleTags(structType) {
-				continue
-			}
-
 			structName := typeSpec.Name.Name
+			decl := pkg[structName]
+			if decl == nil || decl.embedded {
+				continue
+			}
+			fields, foreign, err := flattenFields(decl.st, decl.imports, pkg)
+			if err != nil {
+				return modelsRegistered, fmt.Errorf("struct %s: %w", structName, err)
+			}
+			if !hasPebbleTags(fields) {
+				continue
+			}
+			if len(foreign) > 0 {
+				return modelsRegistered, fmt.Errorf("struct %s embeds %s from another package; pebble generate reads source and cannot see its columns, so declare it in this package", structName, strings.Join(foreign, ", "))
+			}
 
 			// Extract custom table name from comment if present
 			tableName := toSnakeCase(structName) // Default
@@ -117,7 +231,7 @@ func loadModelsFromFile(filename string, register func(*schema.TableMetadata) er
 			}
 
 			// Build TableMetadata directly from AST
-			table, err := buildTableMetadataFromAST(tableName, structType, sqlImports)
+			table, err := buildTableMetadataFromAST(tableName, fields)
 			if err != nil {
 				return modelsRegistered, fmt.Errorf("struct %s: %w", structName, err)
 			}
@@ -168,7 +282,7 @@ func loadModelsFromFile(filename string, register func(*schema.TableMetadata) er
 // is interpreted through the shared schema helpers, so the AST loader produces
 // the same metadata as the reflection parser (index/enum/generated/identity/FK
 // included).
-func buildTableMetadataFromAST(tableName string, structType *ast.StructType, imports sqlImports) (*schema.TableMetadata, error) {
+func buildTableMetadataFromAST(tableName string, fields []astField) (*schema.TableMetadata, error) {
 	table := &schema.TableMetadata{
 		Name:        tableName,
 		GoType:      nil, // No actual Go type available from AST
@@ -178,37 +292,33 @@ func buildTableMetadataFromAST(tableName string, structType *ast.StructType, imp
 		Constraints: make([]schema.ConstraintMetadata, 0),
 	}
 
-	if structType.Fields == nil {
-		return table, nil
-	}
-
 	position := 0
-	for _, field := range structType.Fields.List {
-		if len(field.Names) == 0 || field.Tag == nil {
-			continue // Embedded or untagged field
-		}
-
-		poTag := parseStructTag(unquoteTag(field.Tag.Value)).Get("po")
-		if poTag == "" {
+	for _, field := range fields {
+		tag := poTag(field.Field)
+		if tag == "" {
 			continue
 		}
-		opts, err := schema.ParseTag(poTag)
+		names := field.Names
+		if len(names) == 0 { // a tagged embedded field is named after its type
+			names = []*ast.Ident{ast.NewIdent(astTypeName(field.Type))}
+		}
+		opts, err := schema.ParseTag(tag)
 		if err != nil {
-			return nil, fmt.Errorf("invalid tag for field %s: %w", field.Names[0].Name, err)
+			return nil, fmt.Errorf("invalid tag for field %s: %w", names[0].Name, err)
 		}
 		isColumn, err := schema.IsColumnTag(opts)
 		if err != nil {
-			return nil, fmt.Errorf("invalid tag for field %s: %w", field.Names[0].Name, err)
+			return nil, fmt.Errorf("invalid tag for field %s: %w", names[0].Name, err)
 		}
 		if !isColumn {
 			continue
 		}
 
-		for _, fieldName := range field.Names {
+		for _, fieldName := range names {
 			fm := schema.FieldMeta{
 				GoField:      fieldName.Name,
 				TypeName:     astTypeName(field.Type),
-				Nullable:     astNullable(field.Type, imports),
+				Nullable:     astNullable(field.Type, field.imports),
 				InferredType: astInferPGType(field.Type),
 				Position:     position,
 			}
@@ -449,13 +559,9 @@ func toSnakeCase(s string) string {
 	return strings.ToLower(result.String())
 }
 
-// hasPebbleTags checks if a struct has any fields with pebble tags
-func hasPebbleTags(structType *ast.StructType) bool {
-	if structType.Fields == nil {
-		return false
-	}
-
-	for _, field := range structType.Fields.List {
+// hasPebbleTags checks if any of the fields has a pebble tag
+func hasPebbleTags(fields []astField) bool {
+	for _, field := range fields {
 		if field.Tag != nil {
 			tagValue := unquoteTag(field.Tag.Value)
 			if strings.Contains(tagValue, schema.StructTagKey+":") {

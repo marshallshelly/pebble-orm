@@ -1719,3 +1719,62 @@ func TestIntegration_PreloadSharedParent(t *testing.T) {
 		}
 	}
 }
+
+type ledgerAudit struct {
+	CreatedAt time.Time  `po:"created_at,timestamptz,default(NOW()),notNull"`
+	CreatedBy string     `po:"created_by,text,notNull"`
+	DeletedAt *time.Time `po:"deleted_at,timestamptz"`
+}
+
+type Ledger struct {
+	ID int `po:"id,primaryKey,serial"`
+	ledgerAudit
+	Amount int `po:"amount,integer,notNull"`
+}
+
+// Columns from an embedded struct are created by the planner, written by
+// Insert and Update, and scanned back, on a pool and in a transaction.
+func TestIntegration_EmbeddedStruct(t *testing.T) {
+	_, connStr, cleanup := setupTestDB(t)
+	defer cleanup()
+	ctx := context.Background()
+	pool, err := pgxpool.New(ctx, connStr)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	defer pool.Close()
+
+	table, err := registry.GetOrRegister(Ledger{})
+	if err != nil {
+		t.Fatalf("register: %v", err)
+	}
+	up, _ := migration.NewPlanner().GenerateMigration(migration.NewDiffer().Compare(map[string]*schema.TableMetadata{table.Name: table}, nil))
+	if _, err := pool.Exec(ctx, up); err != nil {
+		t.Fatalf("create: %v\n%s", err, up)
+	}
+
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	for name, db := range map[string]builder.DB{"pool": pool, "tx": tx} {
+		rows, err := builder.Insert[Ledger](db).
+			Values(Ledger{ledgerAudit: ledgerAudit{CreatedBy: name}, Amount: 5}).
+			Returning("*").ExecReturning(ctx)
+		if err != nil {
+			t.Fatalf("%s insert: %v", name, err)
+		}
+		got := rows[0]
+		if got.CreatedBy != name || got.CreatedAt.IsZero() || got.DeletedAt != nil || got.Amount != 5 {
+			t.Errorf("%s inserted %+v", name, got)
+		}
+		if _, err := builder.Update[Ledger](db).Set("deleted_at", time.Now()).Where(builder.Eq("id", got.ID)).Exec(ctx); err != nil {
+			t.Fatalf("%s update: %v", name, err)
+		}
+		deleted, err := builder.Select[Ledger](db).Where(builder.IsNotNull("deleted_at")).Where(builder.Eq("id", got.ID)).First(ctx)
+		if err != nil || deleted.DeletedAt == nil || deleted.CreatedBy != name {
+			t.Errorf("%s select = %+v, %v", name, deleted, err)
+		}
+	}
+}

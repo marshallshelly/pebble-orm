@@ -23,8 +23,8 @@ go run cmd/postgresql/main.go
 | JSONB | `Metadata map[string]any` | `po:"metadata,jsonb"` |
 | Text array | `Tags []string` | `po:"tags,text[]"` |
 | Integer array | `Prices []int` | `po:"prices,integer[]"` |
-| Full-text search | `SearchVec string` | `po:"search_vec,tsvector"` |
-| Geometric point | `Coords string` | `po:"coords,point"` |
+| Full-text search | `SearchVec pgtype.TSVector` | `po:"search_vec,tsvector"` |
+| Geometric point | `Coords pgtype.Point` | `po:"coords,point"` |
 
 ## JSONB in, JSONB out
 
@@ -63,7 +63,7 @@ schedule := models.Schedule{
 
 ## Full-text search and geometry
 
-The example stores a `tsvector` column and a `point` column (`Coords: "(37.7749,-122.4194)"`). Populating the search vector and querying with `@@`, `<->`, `&&` etc. is raw-SQL territory — the column types are the ORM's job, the operators are PostgreSQL's.
+The example stores a `tsvector` column and a `point` column, using pgx's own types: pgx reads both in binary format, which a `string` field can't hold (`pgtype.Point{P: pgtype.Vec2{X: 37.7749, Y: -122.4194}, Valid: true}`). Populating the search vector and querying with `@@`, `<->`, `&&` etc. is raw-SQL territory — the column types are the ORM's job, the operators are PostgreSQL's.
 
 <details>
 <summary><strong>Expected output</strong></summary>
