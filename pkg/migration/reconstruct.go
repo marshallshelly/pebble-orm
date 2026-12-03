@@ -24,6 +24,8 @@ var (
 	reExclusion        = regexp.MustCompile(`(?i)^(?:ADD\s+)?CONSTRAINT\s+(\w+)\s+EXCLUDE\s+(.+)$`)
 	reCheck            = regexp.MustCompile(`(?i)^(?:ADD\s+)?CONSTRAINT\s+(\w+)\s+CHECK\s+(.+)$`)
 	reDropConstraint   = regexp.MustCompile(`(?i)^DROP\s+CONSTRAINT\s+(?:IF\s+EXISTS\s+)?"?(\w+)"?`)
+	reRenameTable      = regexp.MustCompile(`(?i)^RENAME\s+TO\s+"?(\w+)"?\s*$`)
+	reRenameColumn     = regexp.MustCompile(`(?i)^RENAME\s+(?:COLUMN\s+)?"?(\w+)"?\s+TO\s+"?(\w+)"?\s*$`)
 	reCreateExtension  = regexp.MustCompile(`(?i)^\s*CREATE\s+EXTENSION\s+(?:IF\s+NOT\s+EXISTS\s+)?"?([\w-]+)"?`)
 	reDropExtension    = regexp.MustCompile(`(?i)^\s*DROP\s+EXTENSION\s+(?:IF\s+EXISTS\s+)?"?([\w-]+)"?`)
 	reCreateDomain     = regexp.MustCompile(`(?i)^\s*CREATE\s+DOMAIN\s+"?(\w+)"?\s+AS\s+(.+?)\s*;?\s*$`)
@@ -292,6 +294,13 @@ func applyAlterTable(tables map[string]*schema.TableMetadata, stmt string) {
 	}
 
 	switch {
+	case reRenameTable.MatchString(rest):
+		renameTable(tables, table, strings.ToLower(reRenameTable.FindStringSubmatch(rest)[1]))
+
+	case reRenameColumn.MatchString(rest):
+		m := reRenameColumn.FindStringSubmatch(rest)
+		renameColumn(tables, table, strings.ToLower(m[1]), strings.ToLower(m[2]))
+
 	case strings.HasPrefix(upper, "ADD COLUMN"):
 		colDef := strings.TrimSpace(rest[len("ADD COLUMN"):])
 		col := parseColDef(colDef, len(table.Columns))
@@ -432,6 +441,90 @@ func applyDropConstraint(table *schema.TableMetadata, name string) {
 		}
 		return true
 	})
+}
+
+// renameTable moves a table to a new name and repoints foreign keys at it.
+// Constraint and index names stay as they were, as PostgreSQL leaves them.
+func renameTable(tables map[string]*schema.TableMetadata, table *schema.TableMetadata, to string) {
+	from := table.Name
+	delete(tables, from)
+	table.Name = to
+	tables[to] = table
+	for _, t := range tables {
+		for i := range t.ForeignKeys {
+			if t.ForeignKeys[i].ReferencedTable == from {
+				t.ForeignKeys[i].ReferencedTable = to
+			}
+		}
+	}
+}
+
+// renameColumn renames a column everywhere the schema refers to it.
+// PostgreSQL's constraints and indexes point at the column itself, so they all
+// follow a rename; only their names stay the same.
+func renameColumn(tables map[string]*schema.TableMetadata, table *schema.TableMetadata, from, to string) {
+	rename := func(names []string) {
+		for i := range names {
+			if names[i] == from {
+				names[i] = to
+			}
+		}
+	}
+	for i := range table.Columns {
+		if table.Columns[i].Name == from {
+			table.Columns[i].Name = to
+			// The UNIQUE constraint keeps the old column's default name, so the
+			// renamed column no longer owns a default-named one.
+			table.Columns[i].Unique = false
+		}
+	}
+	if table.PrimaryKey != nil {
+		rename(table.PrimaryKey.Columns)
+	}
+	for i := range table.ForeignKeys {
+		rename(table.ForeignKeys[i].Columns)
+	}
+	for i := range table.Indexes {
+		idx := &table.Indexes[i]
+		rename(idx.Columns)
+		rename(idx.Include)
+		for j := range idx.ColumnOrdering {
+			if idx.ColumnOrdering[j].Column == from {
+				idx.ColumnOrdering[j].Column = to
+			}
+		}
+		idx.Expression = renameIdent(idx.Expression, from, to)
+		idx.Where = renameIdent(idx.Where, from, to)
+	}
+	for i := range table.Constraints {
+		rename(table.Constraints[i].Columns)
+		table.Constraints[i].Expression = renameIdent(table.Constraints[i].Expression, from, to)
+	}
+	for _, t := range tables {
+		for i := range t.ForeignKeys {
+			if t.ForeignKeys[i].ReferencedTable == table.Name {
+				rename(t.ForeignKeys[i].ReferencedColumns)
+			}
+		}
+	}
+}
+
+// renameIdent replaces the identifier from with to in a SQL expression, leaving
+// string literals alone: CHECK (title <> 'title') keeps its 'title'.
+func renameIdent(expr, from, to string) string {
+	if expr == "" {
+		return expr
+	}
+	word := regexp.MustCompile(`(?i)"?\b` + regexp.QuoteMeta(from) + `\b"?`)
+	var out strings.Builder
+	last := 0
+	for _, lit := range reCheckLiteral.FindAllStringIndex(expr, -1) {
+		out.WriteString(word.ReplaceAllString(expr[last:lit[0]], to))
+		out.WriteString(expr[lit[0]:lit[1]])
+		last = lit[1]
+	}
+	out.WriteString(word.ReplaceAllString(expr[last:], to))
+	return out.String()
 }
 
 // removeColumn returns cols without the named column.
