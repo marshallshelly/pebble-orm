@@ -120,11 +120,6 @@ func Parse(modelType reflect.Type) (*TableMetadata, error) {
 		return nil, fmt.Errorf("failed to parse relationships: %w", err)
 	}
 
-	// Parse table-level indexes from source comments
-	if err := parseTableIndexes(modelType, table); err != nil {
-		return nil, fmt.Errorf("failed to parse table indexes: %w", err)
-	}
-
 	// Cache the result
 	return table, nil
 }
@@ -851,105 +846,4 @@ func parseIndexParameters(value, tableName, columnName string) (name, indexType,
 	}
 
 	return
-}
-
-// parseTableIndexes extracts index definitions from struct-level comments.
-// It looks for comments like: // index: idx_name ON (columns) ...
-func parseTableIndexes(modelType reflect.Type, table *TableMetadata) error {
-	// Get the package path and struct name
-	pkgPath := modelType.PkgPath()
-	structName := modelType.Name()
-	if pkgPath == "" || structName == "" {
-		return nil // Not an error, just no source file available
-	}
-
-	// Find the source file
-	sourceFile, err := findSourceFile(pkgPath, structName)
-	if err != nil {
-		return nil // Silently fail - not critical
-	}
-
-	// Parse the source file and extract indexes
-	indexes, exclusions, extensions, domains, err := extractIndexesFromFile(sourceFile, structName)
-	if err != nil {
-		return nil // Silently fail - not critical
-	}
-
-	// Add indexes to table
-	table.Indexes = append(table.Indexes, indexes...)
-	table.Constraints = append(table.Constraints, exclusions...)
-	table.Extensions = append(table.Extensions, extensions...)
-	table.Domains = append(table.Domains, domains...)
-
-	return nil
-}
-
-// extractIndexesFromFile parses a Go source file and extracts index definitions from comments.
-func extractIndexesFromFile(filename, structName string) ([]IndexMetadata, []ConstraintMetadata, []string, []DomainType, error) {
-	fset := token.NewFileSet()
-	// Parse the file
-	file, err := parser.ParseFile(fset, filename, nil, parser.ParseComments)
-	if err != nil {
-		return nil, nil, nil, nil, fmt.Errorf("failed to parse file: %w", err)
-	}
-
-	var indexes []IndexMetadata
-	var exclusions []ConstraintMetadata
-	var extensions []string
-	var domains []DomainType
-
-	scan := func(comment string) {
-		if index := ParseIndexFromComment(comment); index != nil {
-			indexes = append(indexes, *index)
-		}
-		if ex := ParseExclusionFromComment(comment); ex != nil {
-			exclusions = append(exclusions, *ex)
-		}
-		if chk := ParseCheckFromComment(comment); chk != nil {
-			exclusions = append(exclusions, *chk)
-		}
-		if uq := ParseUniqueFromComment(comment); uq != nil {
-			exclusions = append(exclusions, *uq)
-		}
-		if ext := ParseExtensionFromComment(comment); ext != "" {
-			extensions = append(extensions, ext)
-		}
-		if dom := ParseDomainFromComment(comment); dom != nil {
-			domains = append(domains, *dom)
-		}
-	}
-
-	// Find the struct declaration
-	for _, decl := range file.Decls {
-		genDecl, ok := decl.(*ast.GenDecl)
-		if !ok {
-			continue
-		}
-
-		// Check each spec in the declaration
-		for _, spec := range genDecl.Specs {
-			typeSpec, ok := spec.(*ast.TypeSpec)
-			if !ok || typeSpec.Name.Name != structName {
-				continue
-			}
-
-			// Check if it's a struct type
-			if _, ok := typeSpec.Type.(*ast.StructType); !ok {
-				continue
-			}
-
-			if genDecl.Doc != nil {
-				for _, comment := range genDecl.Doc.List {
-					scan(comment.Text)
-				}
-			}
-			if typeSpec.Comment != nil {
-				for _, comment := range typeSpec.Comment.List {
-					scan(comment.Text)
-				}
-			}
-		}
-	}
-
-	return indexes, exclusions, extensions, domains, nil
 }

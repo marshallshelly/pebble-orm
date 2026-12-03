@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `pebble diff` takes `--models`, like `pebble generate`.
+
+### Removed
+
+- `schema.Parse` no longer reads table-level `// index:`, `// unique:`,
+  `// check:`, `// exclude:`, `// extension:` and `// domain:` comments.
+  Only migrations use them, and `pebble generate` reads them from source.
+
+### Fixed
+
+- `pebble diff` loaded no models, so it always failed with "no models
+  registered".
+
 ## [1.30.0] - 2026-12-03
 
 ### Added

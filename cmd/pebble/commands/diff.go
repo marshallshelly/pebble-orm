@@ -10,8 +10,6 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/marshallshelly/pebble-orm/cmd/pebble/output"
 	"github.com/marshallshelly/pebble-orm/pkg/migration"
-	"github.com/marshallshelly/pebble-orm/pkg/registry"
-	"github.com/marshallshelly/pebble-orm/pkg/schema"
 	"github.com/spf13/cobra"
 )
 
@@ -30,9 +28,9 @@ This command helps you understand what migrations would be generated
 before actually creating migration files.
 
 Examples:
-  pebble diff                          # Show schema differences
-  pebble diff --json                   # Output in JSON format
-  pebble diff --output migration.sql   # Save SQL to file`,
+  pebble diff --models ./models --db $DATABASE_URL                        # Show schema differences
+  pebble diff --models ./models --db $DATABASE_URL --json                 # Output in JSON format
+  pebble diff --models ./models --db $DATABASE_URL --output migration.sql # Save SQL to file`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return runDiff()
 	},
@@ -42,11 +40,20 @@ func init() {
 	rootCmd.AddCommand(diffCmd)
 
 	diffCmd.Flags().StringVarP(&outputFile, "output", "o", "", "Output SQL to file")
+	diffCmd.Flags().StringVar(&modelsPath, "models", "", "Path to Go file or directory with model definitions")
 }
 
 func runDiff() error {
 	if dbURL == "" {
 		return fmt.Errorf("--db flag is required")
+	}
+
+	codeSchema, err := loadModels()
+	if err != nil {
+		return err
+	}
+	if len(codeSchema) == 0 {
+		return fmt.Errorf("no models found in %s", modelsPath)
 	}
 
 	ctx := context.Background()
@@ -57,19 +64,6 @@ func runDiff() error {
 		return fmt.Errorf("failed to connect to database: %w", err)
 	}
 	defer pool.Close()
-
-	// Get code schema from registry
-	codeSchema := registry.AllTables()
-	if err := schema.CheckEnumTypes(codeSchema); err != nil {
-		return err
-	}
-	if err := schema.CheckZeroDefaults(codeSchema); err != nil {
-		return err
-	}
-
-	if len(codeSchema) == 0 {
-		return fmt.Errorf("no models registered - use registry.Register() to register your models")
-	}
 
 	// Introspect database
 	introspector := migration.NewIntrospector(pool)

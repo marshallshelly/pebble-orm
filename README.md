@@ -383,7 +383,7 @@ pebble migrate up   [--all | --steps N] [--dry-run] [--interactive]
 pebble migrate down [--steps N | --target VERSION] [--dry-run] [--interactive]
 pebble migrate status [--json]
 pebble introspect [--table TABLE] [--json]
-pebble diff [--output FILE]
+pebble diff --models DIR --db URL [--output FILE] [--json]
 ```
 
 | Command | What it does |

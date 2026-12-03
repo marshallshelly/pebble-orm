@@ -79,26 +79,11 @@ func runGenerate() error {
 		return nil
 	}
 
-	// Require models path for schema-based generation
-	if modelsPath == "" {
-		return fmt.Errorf("--models flag is required to specify model definitions")
-	}
-
 	ctx := context.Background()
 
-	// Load models from file or directory specified in --models flag
 	output.Info("🔍 Scanning models from: %s", modelsPath)
-
-	_, err := loader.LoadModelsFromPath(modelsPath, registry.RegisterMetadata)
+	codeSchema, err := loadModels()
 	if err != nil {
-		return fmt.Errorf("failed to load models: %w", err)
-	}
-
-	codeSchema := registry.AllTables()
-	if err := schema.CheckEnumTypes(codeSchema); err != nil {
-		return err
-	}
-	if err := schema.CheckZeroDefaults(codeSchema); err != nil {
 		return err
 	}
 
@@ -224,4 +209,23 @@ func countMigrationFiles(dir string) int {
 	}
 	matches, _ := filepath.Glob(filepath.Join(dir, "*.up.sql"))
 	return len(matches)
+}
+
+// loadModels loads the models under --models and checks the schema they
+// define, for the commands that compare it with a database.
+func loadModels() (map[string]*schema.TableMetadata, error) {
+	if modelsPath == "" {
+		return nil, fmt.Errorf("--models flag is required to specify model definitions")
+	}
+	if _, err := loader.LoadModelsFromPath(modelsPath, registry.RegisterMetadata); err != nil {
+		return nil, fmt.Errorf("failed to load models: %w", err)
+	}
+	codeSchema := registry.AllTables()
+	if err := schema.CheckEnumTypes(codeSchema); err != nil {
+		return nil, err
+	}
+	if err := schema.CheckZeroDefaults(codeSchema); err != nil {
+		return nil, err
+	}
+	return codeSchema, nil
 }
