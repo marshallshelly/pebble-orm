@@ -33,9 +33,12 @@ If `DATABASE_URL` is unset, it defaults to `postgres://postgres:postgres@localho
 | Bulk `INSERT ... RETURNING` with JSONB fields | Example 1 |
 | `SELECT` with `Where` / `OrderByDesc` / `Limit` | Example 2 |
 | `UPDATE` with a condition | Example 3 |
-| Enum column (`enum(draft,published,archived)`) | Example 4, 6, 9 |
+| Enum column (`enum(draft,published,archived)`) | Example 4, 6, 12 |
 | `Preload("Author")` — batched, no N+1 | Example 5 |
 | `Count` | Example 7 |
+| `In` with a list, sent as one array (`= ANY($1)`) | Example 9 |
+| `Into[U]()` to read into a smaller struct | Example 10 |
+| `First` returning `pgx.ErrNoRows` when nothing matches | Example 11 |
 | JSONB stored as a plain struct pointer | throughout |
 | Column, DESC, GIN, and partial indexes | `models.go` tags |
 

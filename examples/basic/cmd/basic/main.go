@@ -2,12 +2,20 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/marshallshelly/pebble-orm/examples/basic/internal/database"
 	"github.com/marshallshelly/pebble-orm/examples/basic/internal/models"
 	"github.com/marshallshelly/pebble-orm/pkg/builder"
 )
+
+// userCard is a projection: Into[userCard] selects only the columns it has.
+type userCard struct {
+	Name  string
+	Email string
+}
 
 func main() {
 	ctx := context.Background()
@@ -191,8 +199,45 @@ func main() {
 		}
 	}
 
-	// Example 9: DELETE by Enum Status
-	log.Println("\n--- Example 9: DELETE by Enum Status ---")
+	// Example 9: IN with a list (sent as one array, = ANY($1))
+	log.Println("\n--- Example 9: IN with a List ---")
+	listed, err := builder.Select[models.User](qb).
+		Where(builder.In(builder.Col[models.User]("Email"), "alice@example.com", "bob@example.com")).
+		All(ctx)
+	if err != nil {
+		log.Printf("IN query failed: %v", err)
+	} else {
+		log.Printf("Found %d users by email", len(listed))
+	}
+
+	// Example 10: Into a smaller struct
+	log.Println("\n--- Example 10: Into a Projection ---")
+	cards, err := builder.Select[models.User](qb).
+		OrderByAsc(builder.Col[models.User]("Name")).
+		Into[userCard]().
+		All(ctx)
+	if err != nil {
+		log.Printf("Into failed: %v", err)
+	} else {
+		for _, c := range cards {
+			log.Printf("  - %s <%s>", c.Name, c.Email)
+		}
+	}
+
+	// Example 11: First with no match returns pgx.ErrNoRows
+	log.Println("\n--- Example 11: Not Found ---")
+	_, err = builder.Select[models.User](qb).
+		Where(builder.Eq(builder.Col[models.User]("Email"), "nobody@example.com")).
+		First(ctx)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		log.Println("No user with that email")
+	case err != nil:
+		log.Printf("Lookup failed: %v", err)
+	}
+
+	// Example 12: DELETE by Enum Status
+	log.Println("\n--- Example 12: DELETE by Enum Status ---")
 	deleteCount, err := builder.Delete[models.Post](qb).
 		Where(builder.Eq(builder.Col[models.Post]("Status"), "draft")).
 		Exec(ctx)
