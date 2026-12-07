@@ -158,6 +158,8 @@ Format: `po:"column_name,option1,option2(value)"`. First element is always the c
 | Relationships | `belongsTo`, `hasOne`, `hasMany`, `manyToMany` + `foreignKey(...)`, `references(...)`, `joinTable(...)` |
 | Excluded | `po:"-"` keeps a field out of the schema and every query, like `json:"-"` |
 
+Without a type option the type comes from the Go field: `string` is `text`, `int64` is `bigint`, `time.Time` is `timestamptz`, and any type named `UUID` (Go's `uuid`, `google/uuid`, `pgtype.UUID`) is `uuid`.
+
 An untagged struct embedded by value contributes its columns to the table that embeds it, in declaration order, so shared fields can live in one base struct:
 
 ```go
@@ -172,7 +174,7 @@ type Invoice struct {
 }
 ```
 
-Embed it by value, not as `*Audit`. `pebble generate` reads source, so it needs the base struct declared in the same package as the models; it stops with an error rather than drop the columns of one it can't see.
+A literal can set the promoted fields directly: `Invoice{ID: 1, CreatedAt: now}`. Embed it by value, not as `*Audit`. `pebble generate` reads source, so it needs the base struct declared in the same package as the models; it stops with an error rather than drop the columns of one it can't see.
 
 Column-level `check(expr)` becomes a named CHECK constraint (`{table}_{column}_check`); multi-column CHECK and exclusion constraints are table-level comment directives:
 
@@ -203,14 +205,23 @@ A `// domain:` directive declares a reusable [DOMAIN type](https://www.postgresq
 // SELECT with conditions, ordering, pagination
 users, err := builder.Select[User](db).
     Where(builder.Gt("age", 18)).
-    And(builder.Like("email", "%@example.com")).
+    Where(builder.Like("email", "%@example.com")).
     OrderByDesc("created_at").
     Limit(10).Offset(20).
     All(ctx)
 
 // First, Count, Exists
 user, err  := builder.Select[User](db).Where(builder.Eq("id", 1)).First(ctx)
+if errors.Is(err, pgx.ErrNoRows) { /* not found */ }
 count, err := builder.Select[User](db).Where(builder.Gt("age", 21)).Count(ctx)
+
+// Into reads rows into a smaller struct, matched by Go field name, and selects
+// only its columns. A field User doesn't have is an error, not a silent zero.
+type UserCard struct {
+    ID    int
+    Email string
+}
+cards, err := builder.Select[User](db).Where(builder.Gt("age", 21)).Into[UserCard]().All(ctx)
 
 // INSERT — single, bulk, upsert, RETURNING
 inserted, err := builder.Insert[User](db).Values(u).Returning("*").ExecReturning(ctx)

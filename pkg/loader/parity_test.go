@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"sort"
 	"testing"
+	"uuid"
 
 	"github.com/marshallshelly/pebble-orm/pkg/loader"
 	"github.com/marshallshelly/pebble-orm/pkg/registry"
@@ -16,18 +17,21 @@ import (
 // to diverge between the reflection parser and the AST loader: explicit types,
 // serial/identity, defaults, unique, enum, generated, column index, and fk.
 type Membership struct {
-	ID        int64   `po:"id,primaryKey,identityAlways"`
-	OrgID     int     `po:"org_id,integer,notNull,fk:orgs(id),onDelete:CASCADE,index"`
-	Email     string  `po:"email,varchar(320),unique,notNull"`
-	Role      MemRole `po:"role,enum(owner,admin,member),notNull"`
-	FullName  string  `po:"full_name,text,generated(first_name || ' ' || last_name)"`
-	Nickname  *string `po:"nickname,varchar(50)"`
-	CreatedAt string  `po:"created_at,timestamptz,default(NOW()),notNull"`
+	ID        int64     `po:"id,primaryKey,identityAlways"`
+	OrgID     int       `po:"org_id,integer,notNull,fk:orgs(id),onDelete:CASCADE,index"`
+	Email     string    `po:"email,varchar(320),unique,notNull"`
+	Role      MemRole   `po:"role,enum(owner,admin,member),notNull"`
+	FullName  string    `po:"full_name,text,generated(first_name || ' ' || last_name)"`
+	Nickname  *string   `po:"nickname,varchar(50)"`
+	CreatedAt string    `po:"created_at,timestamptz,default(NOW()),notNull"`
+	Token     uuid.UUID `po:"token,notNull"`
 }
 
 type MemRole string
 
 const paritySource = `package models
+
+import "uuid"
 
 type MemRole string
 
@@ -40,6 +44,7 @@ type Membership struct {
 	FullName  string  ` + "`po:\"full_name,text,generated(first_name || ' ' || last_name)\"`" + `
 	Nickname  *string ` + "`po:\"nickname,varchar(50)\"`" + `
 	CreatedAt string  ` + "`po:\"created_at,timestamptz,default(NOW()),notNull\"`" + `
+	Token     uuid.UUID ` + "`po:\"token,notNull\"`" + `
 }
 `
 

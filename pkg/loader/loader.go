@@ -478,6 +478,9 @@ func astInferPGType(expr ast.Expr) string {
 		if !ok {
 			return ""
 		}
+		if t.Sel.Name == "UUID" {
+			return "uuid"
+		}
 		if x.Name == "time" && t.Sel.Name == "Time" {
 			return "timestamp with time zone"
 		}

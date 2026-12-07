@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `SelectQuery.Into[U]()` reads rows into another struct, matched to the
+  model by Go field name, and selects only the columns it has.
+- `Into` reports a field of `U` that the model doesn't have as an error.
+
+### Changed
+
+- `First` returns `pgx.ErrNoRows` when nothing matches, so callers can test
+  it with `errors.Is`. It returned a plain "no rows found" error.
+
+### Fixed
+
+- A field of a type named `UUID` (Go's `uuid`, `google/uuid`, `pgtype.UUID`)
+  with no type option became a `text` column. It is now `uuid`.
+- Preloads keyed by a `[16]byte` UUID type failed in `exec` and
+  `simple_protocol` modes with "cannot find encode plan".
+- The README showed `And`, which was removed in 1.30.0.
+
 ## [1.31.0] - 2026-12-03
 
 ### Added

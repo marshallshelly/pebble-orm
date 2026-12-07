@@ -35,6 +35,7 @@ type SelectQuery[T any] struct {
 	distinct  bool
 	forUpdate bool
 	preloads  []string // Relationship fields to eagerly load
+	err       error    // returned by ToSQL; set by Into
 }
 
 // InsertQuery represents an INSERT query.

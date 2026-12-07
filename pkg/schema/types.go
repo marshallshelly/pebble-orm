@@ -75,7 +75,11 @@ func GoTypeToPostgreSQL(t reflect.Type) string {
 		return "timestamp with time zone"
 	}
 
-	// Default for unknown types
+	// stdlib uuid, google/uuid, gofrs/uuid and pgtype all name it UUID; the
+	// AST loader can only see the name, so matching on it keeps both paths equal.
+	if t.Name() == "UUID" {
+		return "uuid"
+	}
 	return ""
 }
 

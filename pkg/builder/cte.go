@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"strings"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // CTE represents a Common Table Expression (WITH clause)
@@ -139,7 +141,7 @@ func (q *CTESelect[T]) First(ctx context.Context) (*T, error) {
 		return nil, err
 	}
 	if len(results) == 0 {
-		return nil, fmt.Errorf("no rows found")
+		return nil, pgx.ErrNoRows
 	}
 
 	return &results[0], nil

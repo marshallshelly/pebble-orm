@@ -6,6 +6,7 @@ package pebbleorm_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"uuid"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -1760,7 +1762,7 @@ func TestIntegration_EmbeddedStruct(t *testing.T) {
 	defer tx.Rollback(ctx)
 	for name, db := range map[string]builder.DB{"pool": pool, "tx": tx} {
 		rows, err := builder.Insert[Ledger](db).
-			Values(Ledger{ledgerAudit: ledgerAudit{CreatedBy: name}, Amount: 5}).
+			Values(Ledger{CreatedBy: name, Amount: 5}).
 			Returning("*").ExecReturning(ctx)
 		if err != nil {
 			t.Fatalf("%s insert: %v", name, err)
@@ -1776,5 +1778,87 @@ func TestIntegration_EmbeddedStruct(t *testing.T) {
 		if err != nil || deleted.DeletedAt == nil || deleted.CreatedBy != name {
 			t.Errorf("%s select = %+v, %v", name, deleted, err)
 		}
+	}
+}
+
+// table_name: uuid_owners
+type UUIDOwner struct {
+	ID   uuid.UUID `po:"id,primaryKey"`
+	Name string    `po:"name,text,notNull"`
+	Pets []UUIDPet `po:"-,hasMany,foreignKey(owner_id),references(id)"`
+}
+
+// table_name: uuid_pets
+type UUIDPet struct {
+	ID      uuid.UUID `po:"id,primaryKey"`
+	OwnerID uuid.UUID `po:"owner_id,notNull"`
+}
+
+func TestIntegration_StdlibUUID(t *testing.T) {
+	_, connStr, cleanup := setupTestDB(t)
+	defer cleanup()
+	ctx := context.Background()
+
+	owners, err := registry.GetOrRegister(UUIDOwner{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pets, err := registry.GetOrRegister(UUIDPet{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := owners.Columns[0].SQLType; got != "uuid" {
+		t.Fatalf("uuid.UUID column type = %q, want uuid", got)
+	}
+	up, _ := migration.NewPlanner().GenerateMigration(migration.NewDiffer().Compare(map[string]*schema.TableMetadata{owners.Name: owners, pets.Name: pets}, nil))
+
+	for _, mode := range []pgx.QueryExecMode{pgx.QueryExecModeCacheStatement, pgx.QueryExecModeExec, pgx.QueryExecModeSimpleProtocol} {
+		t.Run(mode.String(), func(t *testing.T) {
+			cfg, err := pgxpool.ParseConfig(connStr)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cfg.ConnConfig.DefaultQueryExecMode = mode
+			pool, err := pgxpool.NewWithConfig(ctx, cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer pool.Close()
+			if _, err := pool.Exec(ctx, "DROP TABLE IF EXISTS uuid_pets, uuid_owners"); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := pool.Exec(ctx, up); err != nil {
+				t.Fatalf("create: %v\n%s", err, up)
+			}
+
+			owner := UUIDOwner{ID: uuid.NewV7(), Name: "ann"}
+			pet := UUIDPet{ID: uuid.NewV7(), OwnerID: owner.ID}
+			if _, err := builder.Insert[UUIDOwner](pool).Values(owner).Exec(ctx); err != nil {
+				t.Fatalf("insert owner: %v", err)
+			}
+			if _, err := builder.Insert[UUIDPet](pool).Values(pet).Exec(ctx); err != nil {
+				t.Fatalf("insert pet: %v", err)
+			}
+			got, err := builder.Select[UUIDOwner](pool).Where(builder.In("id", []uuid.UUID{owner.ID})).Preload("Pets").First(ctx)
+			if err != nil {
+				t.Fatalf("select: %v", err)
+			}
+			if got.ID != owner.ID || len(got.Pets) != 1 || got.Pets[0] != pet {
+				t.Errorf("got %+v, want %+v with pet %+v", got, owner, pet)
+			}
+
+			if _, err := builder.Select[UUIDOwner](pool).Where(builder.Eq("id", uuid.NewV7())).First(ctx); !errors.Is(err, pgx.ErrNoRows) {
+				t.Errorf("First on no rows: err = %v, want pgx.ErrNoRows", err)
+			}
+
+			type ownerCard struct {
+				ID   uuid.UUID
+				Pets []UUIDPet
+			}
+			cards, err := builder.Select[UUIDOwner](pool).Into[ownerCard]().Preload("Pets").All(ctx)
+			if err != nil || len(cards) != 1 || cards[0].ID != owner.ID || len(cards[0].Pets) != 1 || cards[0].Pets[0] != pet {
+				t.Errorf("Into = %+v, %v", cards, err)
+			}
+		})
 	}
 }

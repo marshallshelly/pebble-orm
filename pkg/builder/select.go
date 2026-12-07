@@ -3,12 +3,54 @@ package builder
 import (
 	"context"
 	"fmt"
+	"reflect"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/marshallshelly/pebble-orm/pkg/schema"
 )
 
 // Columns specifies which columns to select.
 func (q *SelectQuery[T]) Columns(cols ...string) *SelectQuery[T] {
 	q.columns = cols
 	return q
+}
+
+// Into returns the query reading its rows into U instead of T. U's fields are
+// matched to T's by Go field name, and only their columns are selected unless
+// Columns was called. A field of U that is neither a column nor a relationship
+// of T is an error, since it could never be filled.
+//
+//	type UserCard struct{ ID int; Email string }
+//	cards, err := builder.Select[User](db).Where(...).Into[UserCard]().All(ctx)
+func (q *SelectQuery[T]) Into[U any]() *SelectQuery[U] {
+	p := SelectQuery[U](*q)
+	if q.table == nil || q.err != nil {
+		return &p
+	}
+	ut := reflect.TypeFor[U]()
+	if ut.Kind() != reflect.Struct {
+		p.err = fmt.Errorf("Into: %s is not a struct", ut)
+		return &p
+	}
+	for _, f := range reflect.VisibleFields(ut) {
+		if f.Anonymous || !f.IsExported() {
+			continue
+		}
+		if q.table.GetColumnByField(f.Name) == nil && q.table.GetRelationship(f.Name) == nil {
+			p.err = fmt.Errorf("Into: %s.%s matches no column or relationship of %s", ut.Name(), f.Name, q.table.Name)
+			return &p
+		}
+	}
+	if len(q.columns) == 0 {
+		table := schema.QuoteReservedIdent(q.table.Name)
+		p.columns = nil
+		for _, col := range q.table.Columns {
+			if f, ok := ut.FieldByName(col.GoField); ok && f.IsExported() {
+				p.columns = append(p.columns, table+"."+schema.QuoteReservedIdent(col.Name))
+			}
+		}
+	}
+	return &p
 }
 
 // Where adds a WHERE condition.
@@ -158,6 +200,9 @@ func (q *SelectQuery[T]) LeftLateralJoin(table string, condition string, args ..
 
 // ToSQL generates the SQL query and arguments.
 func (q *SelectQuery[T]) ToSQL() (string, []interface{}, error) {
+	if q.err != nil {
+		return "", nil, q.err
+	}
 	return buildSelectSQL(selectSpec{
 		table: q.table, distinct: q.distinct, columns: q.columns, joins: q.joins,
 		where: q.where, groupBy: q.groupBy, having: q.having, orderBy: q.orderBy,
@@ -182,7 +227,7 @@ func (q *SelectQuery[T]) First(ctx context.Context) (*T, error) {
 		return nil, err
 	}
 	if len(results) == 0 {
-		return nil, fmt.Errorf("no rows found")
+		return nil, pgx.ErrNoRows
 	}
 	return &results[0], nil
 }
