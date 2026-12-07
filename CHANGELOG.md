@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `First` returns `pgx.ErrNoRows` when nothing matches, so callers can test
   it with `errors.Is`. It returned a plain "no rows found" error.
+- Building a 100-row INSERT takes 45µs instead of 111µs, with 417
+  allocations instead of 1,968.
 
 ### Fixed
 
@@ -25,6 +27,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Preloads keyed by a `[16]byte` UUID type failed in `exec` and
   `simple_protocol` modes with "cannot find encode plan".
 - The README showed `And`, which was removed in 1.30.0.
+- A type option pebble didn't list became `text`: `money`, `xml`,
+  `jsonpath`, `bit`, `varbit`, `timetz`, `macaddr8`, `oid`, the `reg*` types,
+  `pg_lsn`, `pg_snapshot`, the multiranges and the long alias spellings.
+- `smallserial` and `serial2`/`serial4`/`serial8` columns got no sequence.
+- Every serial column without `notNull` produced `DROP NOT NULL` in the live
+  diff.
+- Offline `pebble generate` read `double precision` as `double`, so every
+  `float64` column was altered again on each run. The same happened to the
+  other multi-word types.
+- The live diff treated `character varying`, `character`, `bit varying` and
+  `time with time zone` as changes from their short names, and read `bit(n)`
+  without its length.
+- `schema.Parse` gave a pointer or slice `enum(...)` field (`*Mood`) an empty
+  type, so a migration built from the runtime registry wrote `n ,` and
+  failed. `pebble generate` was not affected.
+- An INSERT of rows that set no column produced `() VALUES ()`.
+- A zero non-key serial column was inserted as `0` instead of its next value.
+- `Set` and `OnConflictDoUpdate` didn't marshal JSONB values, so they failed
+  in `exec` and `simple_protocol` modes.
+- `[]uuid.UUID` values and WHERE arguments failed to encode in `exec` and
+  `simple_protocol` modes.
 
 ## [1.31.0] - 2026-12-03
 

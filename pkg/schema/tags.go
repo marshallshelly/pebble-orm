@@ -114,7 +114,12 @@ func BuildColumn(opts *TagOptions, fm FieldMeta) ColumnMetadata {
 
 	column.Unique = opts.Has("unique")
 	column.AutoIncrement = opts.Has("autoIncrement") || opts.Has("serial") ||
-		opts.Has("bigserial") || opts.Has("smallserial")
+		opts.Has("bigserial") || opts.Has("smallserial") ||
+		opts.Has("serial2") || opts.Has("serial4") || opts.Has("serial8")
+	// PostgreSQL declares every serial column NOT NULL.
+	if column.AutoIncrement {
+		column.Nullable = false
+	}
 
 	// Identity columns (PostgreSQL 10+). Implicitly NOT NULL.
 	if opts.Has("identity") || opts.Has("identityAlways") {

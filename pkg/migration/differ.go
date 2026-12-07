@@ -658,7 +658,13 @@ func (d *Differ) normalizeType(sqlType string) string {
 		return d.normalizeType(elem) + "[]"
 	}
 
-	// Handle common aliases
+	// Handle common aliases. "character varying" must come before "character".
+	for _, alias := range [][2]string{{"character varying", "varchar"}, {"bit varying", "varbit"}, {"character", "char"}, {"bpchar", "char"}} {
+		if rest, ok := strings.CutPrefix(normalized, alias[0]); ok && (rest == "" || rest[0] == '(') {
+			normalized = alias[1] + rest
+			break
+		}
+	}
 	if strings.HasPrefix(normalized, "decimal") {
 		normalized = strings.Replace(normalized, "decimal", "numeric", 1)
 	}
@@ -684,6 +690,8 @@ func (d *Differ) normalizeType(sqlType string) string {
 		return "timestamptz"
 	case "time without time zone":
 		return "time"
+	case "time with time zone":
+		return "timetz"
 
 	// Decimal synonyms
 	case "decimal":

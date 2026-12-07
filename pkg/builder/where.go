@@ -102,6 +102,11 @@ func (w *WhereBuilder) buildConditions(conditions []Condition, paramStart int) (
 			if cond.Not {
 				condSQL = "NOT (" + condSQL + ")"
 			}
+			for k, a := range condArgs {
+				if ids, ok := uuidSlice(reflect.ValueOf(a)); ok {
+					condArgs[k] = ids
+				}
+			}
 
 			parts = append(parts, condSQL)
 			args = append(args, condArgs...)

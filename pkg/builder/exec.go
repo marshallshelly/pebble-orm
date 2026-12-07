@@ -6,6 +6,7 @@ import (
 	"maps"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/marshallshelly/pebble-orm/pkg/schema"
@@ -185,8 +186,13 @@ func buildInsertSQL(s insertSpec) (string, []interface{}, error) {
 	sql.WriteString("INSERT INTO ")
 	sql.WriteString(schema.QuoteReservedIdent(s.table.Name))
 
-	rowValues := make([]map[string]interface{}, len(s.rows))
-	used := make(map[string]bool)
+	// rowValues[i][c] is row i's value for table column c, or unset.
+	position := make(map[string]int, len(s.table.Columns))
+	for c, col := range s.table.Columns {
+		position[col.Name] = c
+	}
+	rowValues := make([][]interface{}, len(s.rows))
+	used := make([]bool, len(s.table.Columns))
 	for i, row := range s.rows {
 		if t := reflect.TypeOf(row); t != s.table.GoType && (t == nil || t.Kind() != reflect.Pointer || t.Elem() != s.table.GoType) {
 			return "", nil, fmt.Errorf("row %d is %T, not %s", i, row, s.table.GoType)
@@ -195,39 +201,60 @@ func buildInsertSQL(s insertSpec) (string, []interface{}, error) {
 		if err != nil {
 			return "", nil, fmt.Errorf("failed to extract values from row %d: %w", i, err)
 		}
-		rowValues[i] = make(map[string]interface{}, len(cols))
+		values := make([]interface{}, len(s.table.Columns))
+		for c := range values {
+			values[c] = unset
+		}
 		for j, col := range cols {
-			rowValues[i][col] = vals[j]
-			used[col] = true
+			c := position[col]
+			values[c] = vals[j]
+			used[c] = true
+		}
+		rowValues[i] = values
+	}
+	var columns []int
+	for c := range s.table.Columns {
+		if used[c] {
+			columns = append(columns, c)
 		}
 	}
-	var columns []string
-	for _, col := range s.table.Columns {
-		if used[col.Name] {
-			columns = append(columns, col.Name)
-		}
+	// Every column left to its default: "() VALUES ()" is a syntax error, and
+	// DEFAULT VALUES takes one row only, so name a column and default it.
+	if len(columns) == 0 && len(s.table.Columns) > 0 {
+		columns = []int{0}
 	}
 
 	sql.WriteString(" (")
-	sql.WriteString(strings.Join(schema.QuoteReservedIdents(columns), ", "))
+	for j, c := range columns {
+		if j > 0 {
+			sql.WriteString(", ")
+		}
+		sql.WriteString(schema.QuoteReservedIdent(s.table.Columns[c].Name))
+	}
 	sql.WriteString(") VALUES ")
 
-	valueClauses := make([]string, len(s.rows))
+	args = make([]interface{}, 0, len(s.rows)*len(columns))
+	var num []byte
 	for i, values := range rowValues {
-		placeholders := make([]string, len(columns))
-		for j, col := range columns {
-			value, ok := values[col]
-			if !ok {
-				placeholders[j] = "DEFAULT"
+		if i > 0 {
+			sql.WriteString(", ")
+		}
+		sql.WriteByte('(')
+		for j, c := range columns {
+			if j > 0 {
+				sql.WriteString(", ")
+			}
+			if values[c] == unset {
+				sql.WriteString("DEFAULT")
 				continue
 			}
-			placeholders[j] = fmt.Sprintf("$%d", paramNum)
+			num = strconv.AppendInt(append(num[:0], '$'), int64(paramNum), 10)
+			sql.Write(num)
 			paramNum++
-			args = append(args, value)
+			args = append(args, values[c])
 		}
-		valueClauses[i] = "(" + strings.Join(placeholders, ", ") + ")"
+		sql.WriteByte(')')
 	}
-	sql.WriteString(strings.Join(valueClauses, ", "))
 
 	if s.onConflict != nil {
 		sql.WriteString(" ON CONFLICT")
@@ -244,9 +271,13 @@ func buildInsertSQL(s insertSpec) (string, []interface{}, error) {
 			if len(s.onConflict.Updates) > 0 {
 				updates := make([]string, 0, len(s.onConflict.Updates))
 				for _, col := range slices.Sorted(maps.Keys(s.onConflict.Updates)) {
+					value, err := setValue(s.table, col, s.onConflict.Updates[col])
+					if err != nil {
+						return "", nil, err
+					}
 					updates = append(updates, fmt.Sprintf("%s = $%d", schema.QuoteReservedIdent(col), paramNum))
 					paramNum++
-					args = append(args, s.onConflict.Updates[col])
+					args = append(args, value)
 				}
 				sql.WriteString(" ")
 				sql.WriteString(strings.Join(updates, ", "))
@@ -261,6 +292,19 @@ func buildInsertSQL(s insertSpec) (string, []interface{}, error) {
 
 	return sql.String(), args, nil
 }
+
+// setValue prepares a value assigned to a column by name the way an inserted
+// field is prepared, so JSONB and UUID slices encode in every exec mode.
+func setValue(table *schema.TableMetadata, column string, value interface{}) (interface{}, error) {
+	col := table.GetColumnByName(column)
+	if col == nil || value == nil {
+		return value, nil
+	}
+	return columnValue(*col, reflect.ValueOf(value))
+}
+
+// unset marks a column a row leaves to its default; nil would be SQL NULL.
+var unset interface{} = new(struct{ unset bool })
 
 type updateSpec struct {
 	table     *schema.TableMetadata
@@ -290,8 +334,12 @@ func buildUpdateSQL(s updateSpec) (string, []interface{}, error) {
 	// every distinct text is prepared separately on each connection.
 	setClauses := make([]string, 0, len(s.sets))
 	for _, col := range slices.Sorted(maps.Keys(s.sets)) {
+		value, err := setValue(s.table, col, s.sets[col])
+		if err != nil {
+			return "", nil, err
+		}
 		setClauses = append(setClauses, fmt.Sprintf("%s = $%d", schema.QuoteReservedIdent(col), paramNum))
-		args = append(args, s.sets[col])
+		args = append(args, value)
 		paramNum++
 	}
 	sql.WriteString(strings.Join(setClauses, ", "))

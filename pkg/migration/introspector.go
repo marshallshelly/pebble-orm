@@ -548,6 +548,16 @@ func buildSQLType(dataType, udtName string, maxLength, precision, scale *int) st
 			return fmt.Sprintf("char(%d)", *maxLength)
 		}
 		return "char"
+	case "bit":
+		if maxLength != nil {
+			return fmt.Sprintf("bit(%d)", *maxLength)
+		}
+		return "bit"
+	case "bit varying":
+		if maxLength != nil {
+			return fmt.Sprintf("varbit(%d)", *maxLength)
+		}
+		return "varbit"
 	case "numeric", "decimal":
 		if precision != nil && scale != nil {
 			return fmt.Sprintf("numeric(%d,%d)", *precision, *scale)

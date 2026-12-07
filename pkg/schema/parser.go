@@ -332,7 +332,7 @@ func extractTableNameFromFile(filename, structName string) (string, error) {
 func createColumnMetadata(field reflect.StructField, opts *TagOptions, position int) ColumnMetadata {
 	fm := FieldMeta{
 		GoField:      field.Name,
-		TypeName:     field.Type.Name(),
+		TypeName:     baseTypeName(field.Type),
 		Nullable:     IsNullable(field.Type),
 		InferredType: GoTypeToPostgreSQL(field.Type),
 		Position:     position,
@@ -367,18 +367,27 @@ func (t *TagOptions) GetSQLType() string {
 		return domain
 	}
 	// Check common PostgreSQL types
+	// Every type and alias in the PostgreSQL manual's chapter 8. A name missing
+	// here is not a type option, so the column silently fell back to text.
 	pgTypes := []string{
-		"uuid", "varchar", "text", "char",
-		"smallint", "integer", "bigint", "serial", "bigserial",
-		"numeric", "decimal", "real", "double precision",
+		"uuid", "varchar", "character varying", "text", "char", "character", "bpchar",
+		"smallint", "integer", "int", "bigint", "int2", "int4", "int8",
+		"smallserial", "serial", "bigserial", "serial2", "serial4", "serial8",
+		"numeric", "decimal", "real", "double precision", "float4", "float8", "money",
 		"boolean", "bool",
-		"date", "time", "timestamp", "timestamptz", "interval",
-		"json", "jsonb",
+		"date", "time", "time without time zone", "timetz", "time with time zone",
+		"timestamp", "timestamp without time zone", "timestamptz", "timestamp with time zone", "interval",
+		"json", "jsonb", "jsonpath", "xml",
 		"bytea",
-		"inet", "cidr", "macaddr",
+		"bit", "bit varying", "varbit",
+		"inet", "cidr", "macaddr", "macaddr8",
 		"point", "line", "lseg", "box", "path", "polygon", "circle",
 		"tsvector", "tsquery",
 		"int4range", "int8range", "numrange", "tsrange", "tstzrange", "daterange",
+		"int4multirange", "int8multirange", "nummultirange", "tsmultirange", "tstzmultirange", "datemultirange",
+		"oid", "regclass", "regcollation", "regconfig", "regdictionary", "regnamespace", "regoper",
+		"regoperator", "regproc", "regprocedure", "regrole", "regtype",
+		"pg_lsn", "pg_snapshot", "txid_snapshot",
 	}
 	for _, pgType := range pgTypes {
 		if t.Has(pgType) {
@@ -846,4 +855,13 @@ func parseIndexParameters(value, tableName, columnName string) (name, indexType,
 	}
 
 	return
+}
+
+// baseTypeName is the name of t with pointers, slices and arrays unwrapped, as
+// the AST loader's astTypeName reads it: *Mood is an enum named mood, not "".
+func baseTypeName(t reflect.Type) string {
+	for t.Kind() == reflect.Pointer || t.Kind() == reflect.Slice || t.Kind() == reflect.Array {
+		t = t.Elem()
+	}
+	return t.Name()
 }

@@ -29,7 +29,7 @@ func (q *SelectQuery[T]) Into[U any]() *SelectQuery[U] {
 	}
 	ut := reflect.TypeFor[U]()
 	if ut.Kind() != reflect.Struct {
-		p.err = fmt.Errorf("Into: %s is not a struct", ut)
+		p.err = fmt.Errorf("select into %s: not a struct", ut)
 		return &p
 	}
 	for _, f := range reflect.VisibleFields(ut) {
@@ -37,7 +37,7 @@ func (q *SelectQuery[T]) Into[U any]() *SelectQuery[U] {
 			continue
 		}
 		if q.table.GetColumnByField(f.Name) == nil && q.table.GetRelationship(f.Name) == nil {
-			p.err = fmt.Errorf("Into: %s.%s matches no column or relationship of %s", ut.Name(), f.Name, q.table.Name)
+			p.err = fmt.Errorf("select into %s: field %s matches no column or relationship of %s", ut.Name(), f.Name, q.table.Name)
 			return &p
 		}
 	}

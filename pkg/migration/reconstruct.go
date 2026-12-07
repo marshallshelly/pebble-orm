@@ -749,8 +749,17 @@ func parseColDef(def string, position int) schema.ColumnMetadata {
 	rest = strings.TrimSpace(rest)
 	restUpper := strings.ToUpper(rest)
 
-	// SQL type: everything up to the first space that is outside parentheses.
+	// SQL type: every word up to the first constraint keyword, so multi-word
+	// types such as "double precision" and "timestamp with time zone" survive.
 	typeEnd := typeTokenEnd(rest)
+	for typeEnd < len(rest) {
+		next := strings.TrimLeft(rest[typeEnd:], " \t\n")
+		if next == "" || columnConstraintWords[leadingKeyword(strings.ToUpper(next))] {
+			break
+		}
+		start := len(rest) - len(next)
+		typeEnd = start + typeTokenEnd(next)
+	}
 	col.SQLType = rest[:typeEnd]
 	remainder := strings.TrimSpace(rest[typeEnd:])
 	remainderUpper := strings.ToUpper(remainder)
@@ -759,7 +768,8 @@ func parseColDef(def string, position int) schema.ColumnMetadata {
 	col.Unique = strings.Contains(restUpper, " UNIQUE") || strings.HasSuffix(restUpper, "UNIQUE")
 
 	typeLower := strings.ToLower(col.SQLType)
-	if typeLower == "serial" || typeLower == "bigserial" || typeLower == "smallserial" {
+	switch typeLower {
+	case "serial", "bigserial", "smallserial", "serial2", "serial4", "serial8":
 		col.AutoIncrement = true
 		col.Nullable = false
 	}
@@ -771,6 +781,12 @@ func parseColDef(def string, position int) schema.ColumnMetadata {
 	}
 
 	return col
+}
+
+// columnConstraintWords start the part of a column definition after its type.
+var columnConstraintWords = map[string]bool{
+	"NOT": true, "NULL": true, "DEFAULT": true, "PRIMARY": true, "UNIQUE": true, "CHECK": true,
+	"REFERENCES": true, "GENERATED": true, "CONSTRAINT": true, "COLLATE": true,
 }
 
 // typeTokenEnd returns the index in s where the type token ends.

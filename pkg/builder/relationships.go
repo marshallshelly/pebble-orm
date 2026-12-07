@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/marshallshelly/pebble-orm/pkg/registry"
 	"github.com/marshallshelly/pebble-orm/pkg/schema"
 )
@@ -604,8 +603,6 @@ func pkFieldType(structType reflect.Type, fieldName string) (reflect.Type, error
 	return t, nil
 }
 
-var uuidBytes = reflect.TypeFor[[16]byte]()
-
 // convertToTypedSlice converts []interface{} to a properly typed slice for pgx encoding.
 // As of pgx v5.10 a homogeneous []interface{} does encode for ANY($1); a MIXED
 // one does not ("unable to encode []interface {}{...} into binary format").
@@ -620,16 +617,6 @@ func convertToTypedSlice(values []interface{}) interface{} {
 	firstVal := reflect.ValueOf(values[0])
 	elemType := firstVal.Type()
 
-	// pgx registers []pgtype.UUID but no []T for a [16]byte type (uuid.UUID
-	// from the stdlib or google/uuid), so exec and simple_protocol cannot encode it.
-	if elemType.Kind() == reflect.Array && elemType.ConvertibleTo(uuidBytes) {
-		ids := make([]pgtype.UUID, len(values))
-		for i, v := range values {
-			ids[i] = pgtype.UUID{Bytes: reflect.ValueOf(v).Convert(uuidBytes).Interface().([16]byte), Valid: true}
-		}
-		return ids
-	}
-
 	// Create a slice of the proper type
 	result := reflect.MakeSlice(reflect.SliceOf(elemType), len(values), len(values))
 
@@ -638,5 +625,8 @@ func convertToTypedSlice(values []interface{}) interface{} {
 		result.Index(i).Set(reflect.ValueOf(v))
 	}
 
+	if ids, ok := uuidSlice(result); ok {
+		return ids
+	}
 	return result.Interface()
 }

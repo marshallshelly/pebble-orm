@@ -148,7 +148,7 @@ Format: `po:"column_name,option1,option2(value)"`. First element is always the c
 
 | Category | Options |
 |----------|---------|
-| Types | `uuid`, `varchar(n)`, `text`, `smallint`, `integer`, `bigint`, `numeric(p,s)`, `boolean`, `timestamp`, `timestamptz`, `jsonb`, `text[]`, `bytea`, `inet`, geometric types, range types (`tstzrange`, `int4range`, …), … |
+| Types | Every type in [chapter 8](https://www.postgresql.org/docs/current/datatype.html) of the PostgreSQL manual, by its name or alias: `uuid`, `varchar(n)`, `numeric(p,s)`, `timestamptz`, `jsonb`, `money`, `bit(n)`, `macaddr8`, `xml`, geometric, network, range and multirange types, arrays (`text[]`), … |
 | Constraints | `primaryKey`, `notNull`, `unique`, `default(expr)`, `check(expr)` |
 | Auto-increment | `serial`, `bigserial`, `identity`, `identityAlways`, `identityByDefault` |
 | Foreign keys | `fk:table(column)`, `onDelete:CASCADE`, `onUpdate:SETNULL` |
@@ -513,6 +513,8 @@ For generation, yes: with no `--db`, Pebble replays your existing `*.up.sql` fil
 
 **PgBouncer?**
 Yes. PgBouncer 1.21+ with `max_prepared_statements` set works in pgx's default mode. With an older PgBouncer, or prepared statements turned off, add `default_query_exec_mode=exec` to the connection string (`simple_protocol` works too). Plain slices work for array columns in every mode.
+
+In `exec` and `simple_protocol` modes pgx picks each parameter's type from its Go type alone, so a few Go types it can't name fail with "cannot find encode plan": `net.HardwareAddr` (send a `string` for `macaddr`), and ranges over Go types (`pgtype.Range[int32]`; use `pgtype.Range[pgtype.Int4]`, `Range[pgtype.Timestamptz]` and so on). Pebble handles JSONB values and UUID slices itself in every mode.
 
 **Does it scale?**
 It's pgx with the boilerplate removed. Your indexes are the ceiling, not the ORM.

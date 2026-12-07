@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"reflect"
 	"strings"
+	"sync"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/marshallshelly/pebble-orm/pkg/schema"
 )
 
@@ -229,6 +231,32 @@ func implementsValuer(t reflect.Type) bool {
 	return false
 }
 
+// fieldIndexCache holds each column's reflect index path, keyed by table and Go
+// type: FieldByName on every column of every row was a third of an insert's cost.
+var fieldIndexCache sync.Map
+
+type fieldIndexKey struct {
+	table *schema.TableMetadata
+	typ   reflect.Type
+}
+
+// fieldIndexes returns the reflect index path of each table column in t, nil
+// for a column t has no field for.
+func fieldIndexes(table *schema.TableMetadata, t reflect.Type) [][]int {
+	key := fieldIndexKey{table, t}
+	if v, ok := fieldIndexCache.Load(key); ok {
+		return v.([][]int)
+	}
+	index := make([][]int, len(table.Columns))
+	for i, col := range table.Columns {
+		if f, ok := t.FieldByName(col.GoField); ok {
+			index[i] = f.Index
+		}
+	}
+	fieldIndexCache.Store(key, index)
+	return index
+}
+
 // structToValues converts a struct to column names and values.
 // It intelligently omits fields from INSERT when:
 // 1. Field has AutoIncrement (existing behavior)
@@ -244,10 +272,11 @@ func structToValues(model interface{}, table *schema.TableMetadata, skipPrimaryK
 		return nil, nil, fmt.Errorf("model must be a struct")
 	}
 
-	var columns []string
-	var values []interface{}
+	columns := make([]string, 0, len(table.Columns))
+	values := make([]interface{}, 0, len(table.Columns))
+	index := fieldIndexes(table, modelValue.Type())
 
-	for _, col := range table.Columns {
+	for i, col := range table.Columns {
 		// Skip primary key with auto-increment (existing behavior)
 		if skipPrimaryKey && table.IsPrimaryKey(col.Name) && col.AutoIncrement {
 			continue
@@ -259,10 +288,10 @@ func structToValues(model interface{}, table *schema.TableMetadata, skipPrimaryK
 			continue
 		}
 
-		field := modelValue.FieldByName(col.GoField)
-		if !field.IsValid() {
+		if index[i] == nil {
 			continue
 		}
+		field := modelValue.FieldByIndex(index[i])
 
 		// Smart default detection: Skip zero-valued fields that have database defaults
 		// This allows natural non-pointer types like:
@@ -273,8 +302,8 @@ func structToValues(model interface{}, table *schema.TableMetadata, skipPrimaryK
 			continue
 		}
 
-		// Skip identity columns when zero (they're auto-generated)
-		if col.Identity != nil && field.IsZero() {
+		// Skip identity and serial columns when zero (they're auto-generated)
+		if (col.Identity != nil || col.AutoIncrement) && field.IsZero() {
 			continue
 		}
 
@@ -301,7 +330,31 @@ func columnValue(col schema.ColumnMetadata, field reflect.Value) (interface{}, e
 		}
 		return jsonBytes, nil
 	}
+	v := field
+	if v.Kind() == reflect.Pointer && !v.IsNil() {
+		v = v.Elem()
+	}
+	if ids, ok := uuidSlice(v); ok {
+		return ids, nil
+	}
 	return fieldValue, nil
+}
+
+var uuidBytes = reflect.TypeFor[[16]byte]()
+
+// uuidSlice converts a non-nil slice of a [16]byte type (uuid.UUID from the
+// stdlib or google/uuid) to []pgtype.UUID. pgx registers that slice type but no
+// []T for the others, so without the column's type, as in exec and
+// simple_protocol modes, it cannot encode them.
+func uuidSlice(v reflect.Value) ([]pgtype.UUID, bool) {
+	if v.Kind() != reflect.Slice || v.IsNil() || v.Type().Elem().Kind() != reflect.Array || !v.Type().Elem().ConvertibleTo(uuidBytes) {
+		return nil, false
+	}
+	ids := make([]pgtype.UUID, v.Len())
+	for i := range ids {
+		ids[i] = pgtype.UUID{Bytes: v.Index(i).Convert(uuidBytes).Interface().([16]byte), Valid: true}
+	}
+	return ids, true
 }
 
 // marshalJSONB marshals a value for a JSONB column. Returns string because

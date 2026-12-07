@@ -25,6 +25,7 @@ type Membership struct {
 	Nickname  *string   `po:"nickname,varchar(50)"`
 	CreatedAt string    `po:"created_at,timestamptz,default(NOW()),notNull"`
 	Token     uuid.UUID `po:"token,notNull"`
+	PrevRole  *MemRole  `po:"prev_role,enum(owner,admin,member)"`
 }
 
 type MemRole string
@@ -45,6 +46,7 @@ type Membership struct {
 	Nickname  *string ` + "`po:\"nickname,varchar(50)\"`" + `
 	CreatedAt string  ` + "`po:\"created_at,timestamptz,default(NOW()),notNull\"`" + `
 	Token     uuid.UUID ` + "`po:\"token,notNull\"`" + `
+	PrevRole  *MemRole  ` + "`po:\"prev_role,enum(owner,admin,member)\"`" + `
 }
 `
 
