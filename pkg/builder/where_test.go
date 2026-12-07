@@ -52,8 +52,8 @@ func TestWhereBuilder_Build(t *testing.T) {
 			conditions: []Condition{
 				In("status", "active", "pending", "completed"),
 			},
-			expectedSQL:    "WHERE status IN ($1, $2, $3)",
-			expectedArgLen: 3,
+			expectedSQL:    "WHERE status = ANY($1)",
+			expectedArgLen: 1,
 		},
 		{
 			name: "IS NULL condition",

@@ -2,7 +2,12 @@ package builder
 
 import (
 	"database/sql/driver"
+	"reflect"
 	"testing"
+	"time"
+	"uuid"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 func buildWhere(t *testing.T, conds ...Condition) (string, []interface{}) {
@@ -18,42 +23,70 @@ func buildWhere(t *testing.T, conds ...Condition) (string, []interface{}) {
 	return sql, args
 }
 
-func TestInExpandsASingleSlice(t *testing.T) {
-	tests := []struct {
-		name     string
-		cond     Condition
-		wantSQL  string
-		wantArgs []interface{}
-	}{
-		{"variadic scalars", In("status", "active", "suspended"),
-			"WHERE status IN ($1, $2)", []interface{}{"active", "suspended"}},
-		{"[]any", In("status", []interface{}{"active", "suspended"}),
-			"WHERE status IN ($1, $2)", []interface{}{"active", "suspended"}},
-		{"[]string", In("status", []string{"active", "suspended"}),
-			"WHERE status IN ($1, $2)", []interface{}{"active", "suspended"}},
-		{"[]int", In("id", []int{1, 2, 3}),
-			"WHERE id IN ($1, $2, $3)", []interface{}{1, 2, 3}},
-		{"single scalar", In("id", 7),
-			"WHERE id IN ($1)", []interface{}{7}},
-		{"one-element slice", In("id", []string{"only"}),
-			"WHERE id IN ($1)", []interface{}{"only"}},
-		{"NotIn []string", NotIn("status", []string{"a", "b"}),
-			"WHERE status NOT IN ($1, $2)", []interface{}{"a", "b"}},
-	}
+type (
+	inMood     string
+	inLevel    int64
+	inStringer string
+)
 
+func (s inStringer) String() string { return "s:" + string(s) }
+
+// In binds one typed array and compares with = ANY / <> ALL, as pgx documents.
+// Named types become their base type: pgx cannot encode []inMood in any mode.
+func TestInBindsOneArray(t *testing.T) {
+	when := time.Date(2025, 1, 2, 0, 0, 0, 0, time.UTC)
+	id := uuid.MustParse("00000000-0000-0000-0000-000000000001")
+	tests := []struct {
+		name    string
+		cond    Condition
+		wantSQL string
+		wantArg interface{}
+	}{
+		{"variadic scalars", In("status", "active", "suspended"), "WHERE status = ANY($1)", []string{"active", "suspended"}},
+		{"[]any", In("status", []interface{}{"active", "suspended"}), "WHERE status = ANY($1)", []string{"active", "suspended"}},
+		{"[]string", In("status", []string{"active", "suspended"}), "WHERE status = ANY($1)", []string{"active", "suspended"}},
+		{"[]int", In("id", []int{1, 2, 3}), "WHERE id = ANY($1)", []int{1, 2, 3}},
+		{"single scalar", In("id", 7), "WHERE id = ANY($1)", []int{7}},
+		{"time.Duration stays Duration", In("d", time.Second), "WHERE d = ANY($1)", []time.Duration{time.Second}},
+		{"named string type", In("mood", []inMood{"happy", "ok"}), "WHERE mood = ANY($1)", []string{"happy", "ok"}},
+		{"named int type", In("n", inLevel(2)), "WHERE n = ANY($1)", []int64{2}},
+		{"time", In("at", when), "WHERE at = ANY($1)", []time.Time{when}},
+		{"uuid", In("u", []uuid.UUID{id}), "WHERE u = ANY($1)", []pgtype.UUID{{Bytes: id, Valid: true}}},
+		{"NotIn []string", NotIn("status", []string{"a", "b"}), "WHERE status <> ALL($1)", []string{"a", "b"}},
+	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			sql, args := buildWhere(t, tt.cond)
 			if sql != tt.wantSQL {
 				t.Errorf("sql = %q, want %q", sql, tt.wantSQL)
 			}
-			if len(args) != len(tt.wantArgs) {
-				t.Fatalf("args = %#v, want %#v", args, tt.wantArgs)
+			if len(args) != 1 || !reflect.DeepEqual(args[0], tt.wantArg) {
+				t.Errorf("args = %#v, want [%#v]", args, tt.wantArg)
 			}
-			for i := range args {
-				if args[i] != tt.wantArgs[i] {
-					t.Errorf("args[%d] = %#v, want %#v", i, args[i], tt.wantArgs[i])
-				}
+		})
+	}
+}
+
+// Values that don't share one encodable type keep one parameter each.
+func TestInKeepsOneParameterPerValueOtherwise(t *testing.T) {
+	tests := []struct {
+		name     string
+		cond     Condition
+		wantSQL  string
+		wantArgs []interface{}
+	}{
+		{"int and string", In("x", 1, "a"), "WHERE x IN ($1, $2)", []interface{}{1, "a"}},
+		{"int and int64", In("x", 1, int64(2)), "WHERE x IN ($1, $2)", []interface{}{1, int64(2)}},
+		{"a nil value", In("x", "a", nil), "WHERE x IN ($1, $2)", []interface{}{"a", nil}},
+		{"uint", In("x", uint(1)), "WHERE x IN ($1)", []interface{}{uint(1)}},
+		{"named type with methods", In("x", inStringer("a")), "WHERE x IN ($1)", []interface{}{inStringer("a")}},
+		{"NotIn mixed", NotIn("x", 1, "a"), "WHERE x NOT IN ($1, $2)", []interface{}{1, "a"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			sql, args := buildWhere(t, tt.cond)
+			if sql != tt.wantSQL || !reflect.DeepEqual(args, tt.wantArgs) {
+				t.Errorf("got %q %#v, want %q %#v", sql, args, tt.wantSQL, tt.wantArgs)
 			}
 		})
 	}
@@ -127,8 +160,11 @@ func TestEmptyInDoesNotConsumeAPlaceholder(t *testing.T) {
 		{"empty IN between bound conditions",
 			[]Condition{Eq("a", 1), In("id"), Eq("b", 2)},
 			"WHERE a = $1 AND FALSE AND b = $2", 2},
-		{"expanded IN keeps later numbering correct",
+		{"array IN keeps later numbering correct",
 			[]Condition{Eq("a", 1), In("id", []int{7, 8}), Eq("b", 2)},
+			"WHERE a = $1 AND id = ANY($2) AND b = $3", 3},
+		{"expanded IN keeps later numbering correct",
+			[]Condition{Eq("a", 1), In("id", 7, "x"), Eq("b", 2)},
 			"WHERE a = $1 AND id IN ($2, $3) AND b = $4", 4},
 	}
 

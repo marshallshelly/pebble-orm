@@ -23,6 +23,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   three-level preload allocates half as much.
 - A manyToMany preload reads each target row once, not once per source
   that has it.
+- `In` and `NotIn` bind the list as one array, `= ANY($1)` and
+  `<> ALL($1)`, as pgx recommends, when every value has one type pgx can
+  encode as an array. A query is now one prepared statement whatever the
+  list length, and lists are no longer limited to 65,535 values.
+- Other lists, such as mixed types or types with their own methods, still
+  get one parameter per value.
 
 ### Fixed
 

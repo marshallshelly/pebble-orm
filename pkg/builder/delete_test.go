@@ -74,8 +74,8 @@ func TestDeleteQuery_ToSQL(t *testing.T) {
 				return Delete[TestUser](db).
 					Where(In("status", "deleted", "suspended", "banned"))
 			},
-			wantSQL:    "DELETE FROM test_user WHERE status IN ($1, $2, $3)",
-			wantArgLen: 3,
+			wantSQL:    "DELETE FROM test_user WHERE status = ANY($1)",
+			wantArgLen: 1,
 		},
 	}
 

@@ -223,6 +223,16 @@ func typesCRUD[M any](t *testing.T, pool *pgxpool.Pool, x tc) {
 		if err != nil || cnt != 1 {
 			t.Errorf("where v = a: count %d, %v", cnt, err)
 		}
+		// In/NotIn bind one array where the values allow it (= ANY / <> ALL). Two
+		// values each, because one slice argument is spread into its elements.
+		cnt, err = builder.Select[M](pool).Where(builder.In("v", x.a, x.b)).Where(builder.Eq("id", id)).Count(ctx)
+		if err != nil || cnt != 1 {
+			t.Errorf("where v in (a, b): count %d, %v", cnt, err)
+		}
+		cnt, err = builder.Select[M](pool).Where(builder.NotIn("v", x.b, x.b)).Where(builder.Eq("id", id)).Count(ctx)
+		if err != nil || cnt != 1 {
+			t.Errorf("where v not in (b): count %d, %v", cnt, err)
+		}
 	}
 
 	// UPDATE both columns.
