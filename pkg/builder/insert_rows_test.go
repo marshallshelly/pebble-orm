@@ -95,7 +95,8 @@ func TestMarshalJSONB_NilIsNull(t *testing.T) {
 // One SetMap call shape must be one statement text.
 func TestBuildUpdateSQL_StableText(t *testing.T) {
 	s := batchTable(t)
-	sets := map[string]interface{}{"name": "a", "vat": 1.5, "status": "x", "detail": nil}
+	values := map[string]interface{}{"name": "a", "vat": 1.5, "status": "x", "detail": nil}
+	sets := (&UpdateQuery[batchLine]{}).SetMap(values).sets
 	first, _, err := buildUpdateSQL(updateSpec{table: s.table, sets: sets})
 	if err != nil {
 		t.Fatal(err)

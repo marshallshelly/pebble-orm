@@ -51,8 +51,17 @@ func (f *fakeRows) Scan(dest ...any) error {
 			copy(*strs, f.row[i].([]string))
 			continue
 		}
+		if raw, ok := f.row[i].([]byte); ok {
+			// A JSONB value, decoded the way pgx's JSON codec does.
+			if err := json.Unmarshal(raw, d); err != nil {
+				return err
+			}
+			continue
+		}
 		if f.row[i] != nil {
 			reflect.ValueOf(d).Elem().Set(reflect.ValueOf(f.row[i]))
+		} else if v := reflect.ValueOf(d).Elem(); nilable(v.Kind()) {
+			v.SetZero() // pgx scans NULL into a pointer, slice or map as nil
 		}
 	}
 	return nil
@@ -72,6 +81,7 @@ type scanModel struct {
 	Name     string
 	Tags     tagList
 	Settings *scanSettings
+	Prefs    scanSettings
 	hidden   string
 }
 
@@ -80,6 +90,7 @@ var scanTable = &schema.TableMetadata{Name: "models", Columns: []schema.ColumnMe
 	{Name: "name", GoField: "Name"},
 	{Name: "tags", GoField: "Tags", SQLType: "text[]"},
 	{Name: "settings", GoField: "Settings", IsJSONB: true},
+	{Name: "prefs", GoField: "Prefs", IsJSONB: true, Nullable: true},
 	{Name: "created_by", GoField: "CreatedBy"},
 	{Name: "hidden", GoField: "hidden"},
 	{Name: "not_selected", GoField: "Name"},
@@ -205,3 +216,55 @@ func BenchmarkRowScanner(b *testing.B) {
 type tagList []string
 
 func (*tagList) Scan(any) error { return errors.New("tagList.Scan must not be called") }
+
+// pgx refuses NULL into a struct, so a nullable JSONB column read into a
+// struct value goes through the scanner's own unmarshalling, and NULL leaves
+// the zero value.
+func TestRowScannerNullJSONBIntoStruct(t *testing.T) {
+	rows := &fakeRows{columns: []string{"prefs"}, row: []any{[]byte(`{"theme":"dark"}`)}}
+	scanner := newRowScanner(scanTable)
+	var a scanModel
+	if err := scanner.scan(rows, &a); err != nil || a.Prefs.Theme != "dark" {
+		t.Fatalf("prefs = %+v, %v", a.Prefs, err)
+	}
+	rows.row = []any{nil}
+	var b scanModel
+	if err := scanner.scan(rows, &b); err != nil || b.Prefs != (scanSettings{}) {
+		t.Errorf("NULL prefs = %+v, %v; want the zero value", b.Prefs, err)
+	}
+}
+
+type offsetInner struct{ B string }
+
+type offsetModel struct {
+	A int
+	offsetInner
+	*scanAudit
+}
+
+// directField finds the byte offset through a value-embedded struct, and
+// refuses a path through a pointer, which the scanner then follows by reflect.
+func TestDirectField(t *testing.T) {
+	typ := reflect.TypeFor[offsetModel]()
+	var m offsetModel
+	base := reflect.ValueOf(&m).UnsafePointer()
+
+	b, _ := typ.FieldByName("B")
+	offset, ptrType, ok := directField(typ, b.Index)
+	if !ok {
+		t.Fatal("value-embedded field: not direct")
+	}
+	p, isString := fieldPointer(ptrType, base, offset).(*string)
+	if !isString || p != &m.B {
+		t.Fatalf("pointer = %T %p, want *string %p", p, p, &m.B)
+	}
+	*p = "set"
+	if m.B != "set" {
+		t.Errorf("write through the pointer did not reach the field")
+	}
+
+	created, _ := typ.FieldByName("CreatedBy")
+	if _, _, ok := directField(typ, created.Index); ok {
+		t.Error("a field behind an embedded pointer must not be direct")
+	}
+}

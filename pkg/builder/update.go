@@ -3,17 +3,28 @@ package builder
 import (
 	"context"
 	"maps"
+	"slices"
 )
 
-// Set sets a column value for the UPDATE.
+// Set sets a column value for the UPDATE. Setting a column again replaces its
+// value.
 func (q *UpdateQuery[T]) Set(column string, value interface{}) *UpdateQuery[T] {
-	q.sets[column] = value
+	for i := range q.sets {
+		if q.sets[i].column == column {
+			q.sets[i].value = value
+			return q
+		}
+	}
+	q.sets = append(q.sets, setClause{column, value})
 	return q
 }
 
-// SetMap sets multiple column values from a map.
+// SetMap sets multiple column values from a map, in key order: map order
+// would make each call a different statement text.
 func (q *UpdateQuery[T]) SetMap(values map[string]interface{}) *UpdateQuery[T] {
-	maps.Copy(q.sets, values)
+	for _, column := range slices.Sorted(maps.Keys(values)) {
+		q.Set(column, values[column])
+	}
 	return q
 }
 

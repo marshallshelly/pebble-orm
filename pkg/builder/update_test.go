@@ -46,7 +46,7 @@ func TestUpdateQuery_ToSQL(t *testing.T) {
 					Set("age", 30).
 					Where(Eq("id", "123"))
 			},
-			wantSQL:    "UPDATE test_user SET", // Partial match due to map iteration order
+			wantSQL:    "UPDATE test_user SET name = $1, age = $2 WHERE id = $3",
 			wantArgLen: 3,
 		},
 		{
@@ -70,7 +70,7 @@ func TestUpdateQuery_ToSQL(t *testing.T) {
 					}).
 					Where(Eq("id", "123"))
 			},
-			wantSQL:    "UPDATE test_user SET", // Partial match
+			wantSQL:    "UPDATE test_user SET age = $1, name = $2 WHERE id = $3",
 			wantArgLen: 3,
 		},
 		{
@@ -97,16 +97,8 @@ func TestUpdateQuery_ToSQL(t *testing.T) {
 			}
 
 			if err == nil {
-				// For tests with map updates, just check that it starts correctly
-				// since map iteration order is not guaranteed
-				if len(tt.setupQuery().sets) > 1 {
-					if sql[:len(tt.wantSQL)] != tt.wantSQL {
-						t.Errorf("ToSQL() sql does not start with %v, got %v", tt.wantSQL, sql)
-					}
-				} else {
-					if sql != tt.wantSQL {
-						t.Errorf("ToSQL() sql = %v, want %v", sql, tt.wantSQL)
-					}
+				if sql != tt.wantSQL {
+					t.Errorf("ToSQL() sql = %v, want %v", sql, tt.wantSQL)
 				}
 
 				if len(args) != tt.wantArgLen {
@@ -131,8 +123,8 @@ func TestUpdateQuery_Methods(t *testing.T) {
 			t.Errorf("Expected 1 set, got %d", len(query.sets))
 		}
 
-		if query.sets["name"] != "John" {
-			t.Error("Set did not store correct value")
+		if query.Set("name", "Jane"); len(query.sets) != 1 || query.sets[0] != (setClause{"name", "Jane"}) {
+			t.Errorf("setting a column again should replace it: %v", query.sets)
 		}
 	})
 

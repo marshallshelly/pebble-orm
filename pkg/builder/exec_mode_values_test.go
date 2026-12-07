@@ -47,7 +47,7 @@ func TestValuesEncodeWithoutColumnTypes(t *testing.T) {
 	ids := []uuid.UUID{uuid.Max()}
 	_, args, err := buildUpdateSQL(updateSpec{
 		table: table,
-		sets:  map[string]interface{}{"meta": struct{ A int }{A: 1}, "refs": ids},
+		sets:  []setClause{{"meta", struct{ A int }{A: 1}}, {"refs", ids}},
 		where: []Condition{Eq("refs", ids)},
 	})
 	if err != nil {

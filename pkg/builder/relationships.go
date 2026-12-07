@@ -74,7 +74,6 @@ func (q *relationshipLoader) loadRelationships(ctx context.Context, results inte
 	levels := []preloadLevel{{resultsVal, q.table, buildPreloadTree(q.preloads)}}
 	for len(levels) > 0 {
 		batch := &pgx.Batch{}
-		var finish []func()
 		var children []loaded
 		for _, level := range levels {
 			for _, field := range slices.Sorted(maps.Keys(level.tree)) {
@@ -86,12 +85,8 @@ func (q *relationshipLoader) loadRelationships(ctx context.Context, results inte
 				if err != nil {
 					return err
 				}
-				done, err := queueRelationship(batch, level.objects, rel, level.table, target)
-				if err != nil {
+				if err := queueRelationship(batch, level.objects, rel, level.table, target); err != nil {
 					return fmt.Errorf("failed to load relationship %s: %w", field, err)
-				}
-				if done != nil {
-					finish = append(finish, done)
 				}
 				if len(level.tree[field]) > 0 {
 					children = append(children, loaded{level.objects, rel, target, level.tree[field]})
@@ -103,9 +98,6 @@ func (q *relationshipLoader) loadRelationships(ctx context.Context, results inte
 			if err := q.exec.SendBatch(ctx, batch).Close(); err != nil {
 				return err
 			}
-		}
-		for _, done := range finish {
-			done()
 		}
 
 		levels = levels[:0:0]
@@ -125,7 +117,7 @@ func relationshipTarget(rel *schema.RelationshipMetadata) (*schema.TableMetadata
 	var target *schema.TableMetadata
 	var err error
 	if rel.TargetType != nil {
-		target, err = registry.GetOrRegister(reflect.Zero(rel.TargetType).Interface())
+		target, err = registry.GetOrRegister(reflect.Zero(reflect.PointerTo(rel.TargetType)).Interface())
 	} else {
 		target, err = registry.GetByName(rel.TargetTable)
 	}
@@ -135,9 +127,8 @@ func relationshipTarget(rel *schema.RelationshipMetadata) (*schema.TableMetadata
 	return target, nil
 }
 
-// queueRelationship adds the queries that load rel onto objects to batch. The
-// returned func, when not nil, must run after the batch has been read.
-func queueRelationship(batch *pgx.Batch, objects reflect.Value, rel *schema.RelationshipMetadata, source, target *schema.TableMetadata) (func(), error) {
+// queueRelationship adds the query that loads rel onto objects to batch.
+func queueRelationship(batch *pgx.Batch, objects reflect.Value, rel *schema.RelationshipMetadata, source, target *schema.TableMetadata) error {
 	switch rel.Type {
 	case schema.BelongsTo:
 		queueBelongsTo(batch, objects, rel, source, target)
@@ -148,9 +139,9 @@ func queueRelationship(batch *pgx.Batch, objects reflect.Value, rel *schema.Rela
 	case schema.ManyToMany:
 		return queueManyToMany(batch, objects, rel, source, target)
 	default:
-		return nil, fmt.Errorf("unsupported relationship type: %s", rel.Type)
+		return fmt.Errorf("unsupported relationship type: %s", rel.Type)
 	}
-	return nil, nil
+	return nil
 }
 
 // relatedObjects collects pointers to the objects a loaded relationship put on
@@ -229,9 +220,11 @@ func appendRelated(field reflect.Value, related reflect.Value) {
 }
 
 // queueRows queues sql and scans each result row into a new target struct,
-// handing it to assign.
-func queueRows(batch *pgx.Batch, rel *schema.RelationshipMetadata, target *schema.TableMetadata, sql string, keys []interface{}, assign func(related reflect.Value)) {
+// handing it to assign. A non-nil key receives the result's first column, which
+// must not be one of target's columns.
+func queueRows(batch *pgx.Batch, rel *schema.RelationshipMetadata, target *schema.TableMetadata, sql string, keys []interface{}, key interface{}, assign func(related reflect.Value)) {
 	scanner := newRowScanner(target)
+	scanner.key = key
 	batch.Queue(sql, convertToTypedSlice(keys)).Query(func(rows pgx.Rows) error {
 		for rows.Next() {
 			related := reflect.New(target.GoType)
@@ -269,7 +262,7 @@ func queueBelongsTo(batch *pgx.Batch, objects reflect.Value, rel *schema.Relatio
 	}
 
 	sql := fmt.Sprintf("SELECT * FROM %s WHERE %s = ANY($1)", schema.QuoteReservedIdent(target.Name), schema.QuoteReservedIdent(rel.References))
-	queueRows(batch, rel, target, sql, keys, func(related reflect.Value) {
+	queueRows(batch, rel, target, sql, keys, nil, func(related reflect.Value) {
 		id := related.Elem().FieldByName(refField)
 		if !id.IsValid() {
 			return
@@ -288,17 +281,23 @@ func queueBelongsTo(batch *pgx.Batch, objects reflect.Value, rel *schema.Relatio
 func parentKeys(objects reflect.Value, rel *schema.RelationshipMetadata, source *schema.TableMetadata) ([]interface{}, map[interface{}][]int) {
 	refField := goField(source, rel.References)
 	keys := make([]interface{}, 0, objects.Len())
-	byKey := make(map[interface{}][]int)
-	for i := 0; i < objects.Len(); i++ {
+	byKey := make(map[interface{}][]int, objects.Len())
+	// A key's first index is a one-element window of positions, so a key held
+	// by one object allocates nothing; a repeat outgrows the window and copies.
+	positions := make([]int, objects.Len())
+	for i := range positions {
+		positions[i] = i
 		pk := structAt(objects, i).FieldByName(refField)
 		if !pk.IsValid() {
 			continue
 		}
 		key := keyValue(pk)
-		if _, ok := byKey[key]; !ok {
+		if indexes, ok := byKey[key]; ok {
+			byKey[key] = append(indexes, i)
+		} else {
 			keys = append(keys, key)
+			byKey[key] = positions[i : i+1 : i+1]
 		}
-		byKey[key] = append(byKey[key], i)
 	}
 	return keys, byKey
 }
@@ -313,7 +312,7 @@ func queueHasOne(batch *pgx.Batch, objects reflect.Value, rel *schema.Relationsh
 	}
 
 	sql := fmt.Sprintf("SELECT * FROM %s WHERE %s = ANY($1)", schema.QuoteReservedIdent(target.Name), schema.QuoteReservedIdent(rel.ForeignKey))
-	queueRows(batch, rel, target, sql, keys, func(related reflect.Value) {
+	queueRows(batch, rel, target, sql, keys, nil, func(related reflect.Value) {
 		fk := related.Elem().FieldByName(fkField)
 		if !fk.IsValid() {
 			return
@@ -347,7 +346,7 @@ func queueHasMany(batch *pgx.Batch, objects reflect.Value, rel *schema.Relations
 	}
 
 	sql := fmt.Sprintf("SELECT * FROM %s WHERE %s = ANY($1)", schema.QuoteReservedIdent(target.Name), schema.QuoteReservedIdent(rel.ForeignKey))
-	queueRows(batch, rel, target, sql, keys, func(related reflect.Value) {
+	queueRows(batch, rel, target, sql, keys, nil, func(related reflect.Value) {
 		fk := related.Elem().FieldByName(fkField)
 		if !fk.IsValid() {
 			return
@@ -360,89 +359,49 @@ func queueHasMany(batch *pgx.Batch, objects reflect.Value, rel *schema.Relations
 	})
 }
 
-// queueManyToMany loads a manyToMany relationship through its junction table.
-// Example: User manyToMany Roles (users_roles junction table)
-// The junction rows and the target rows are separate queries in the same
-// batch; the returned func pairs them up once both have been read.
-func queueManyToMany(batch *pgx.Batch, objects reflect.Value, rel *schema.RelationshipMetadata, source, target *schema.TableMetadata) (func(), error) {
+// queueManyToMany loads a manyToMany relationship through its junction table,
+// in one join that also returns each row's source key.
+// Example: Post manyToMany Tags (post_tags junction table)
+func queueManyToMany(batch *pgx.Batch, objects reflect.Value, rel *schema.RelationshipMetadata, source, target *schema.TableMetadata) error {
 	if rel.JoinTable == nil {
-		return nil, fmt.Errorf("manyToMany relationship requires a junction table")
+		return fmt.Errorf("manyToMany relationship requires a junction table")
 	}
 
 	keys, byKey := parentKeys(objects, rel, source)
 	initSlices(objects, rel)
 	if len(keys) == 0 {
-		return nil, nil
+		return nil
 	}
 
 	// Convention: source_table_id and target_table_id
 	sourceFKCol := toSnakeCase(source.GoType.Name()) + "_id"
 	targetFKCol := toSnakeCase(target.GoType.Name()) + "_id"
 
-	// Junction keys scan into the struct fields' own types: pgx decodes into
+	// The source key scans into the struct field's own type: pgx decodes into
 	// int32, [16]byte and so on otherwise, which never equal the map keys.
-	targetRef := goField(target, rel.References)
 	sourceKeyType, err := pkFieldType(source.GoType, goField(source, rel.References))
 	if err != nil {
-		return nil, fmt.Errorf("source %w", err)
-	}
-	targetKeyType, err := pkFieldType(target.GoType, targetRef)
-	if err != nil {
-		return nil, fmt.Errorf("target %w", err)
+		return fmt.Errorf("source %w", err)
 	}
 
-	junctionSQL := fmt.Sprintf(
-		"SELECT %s, %s FROM %s WHERE %s = ANY($1)",
-		schema.QuoteReservedIdent(sourceFKCol),
-		schema.QuoteReservedIdent(targetFKCol),
-		schema.QuoteReservedIdent(*rel.JoinTable),
-		schema.QuoteReservedIdent(sourceFKCol),
-	)
-	var junction [][2]interface{}
-	batch.Queue(junctionSQL, convertToTypedSlice(keys)).Query(func(rows pgx.Rows) error {
-		for rows.Next() {
-			sourcePtr := reflect.New(sourceKeyType)
-			targetPtr := reflect.New(targetKeyType)
-			if err := rows.Scan(sourcePtr.Interface(), targetPtr.Interface()); err != nil {
-				return fmt.Errorf("failed to load relationship %s: failed to scan junction row: %w", rel.SourceField, err)
-			}
-			junction = append(junction, [2]interface{}{sourcePtr.Elem().Interface(), targetPtr.Elem().Interface()})
-		}
-		if err := rows.Err(); err != nil {
-			return fmt.Errorf("failed to load relationship %s: %w", rel.SourceField, err)
-		}
-		return nil
-	})
-
-	// Each target once, however many sources share it.
 	sql := fmt.Sprintf(
-		"SELECT * FROM %s WHERE %s IN (SELECT %s FROM %s WHERE %s = ANY($1))",
+		"SELECT j.%s AS pebble_source_key, t.* FROM %s t INNER JOIN %s j ON t.%s = j.%s WHERE j.%s = ANY($1)",
+		schema.QuoteReservedIdent(sourceFKCol),
 		schema.QuoteReservedIdent(target.Name),
+		schema.QuoteReservedIdent(*rel.JoinTable),
 		schema.QuoteReservedIdent(rel.References),
 		schema.QuoteReservedIdent(targetFKCol),
-		schema.QuoteReservedIdent(*rel.JoinTable),
 		schema.QuoteReservedIdent(sourceFKCol),
 	)
-	targets := make(map[interface{}]reflect.Value)
-	queueRows(batch, rel, target, sql, keys, func(related reflect.Value) {
-		if id := related.Elem().FieldByName(targetRef); id.IsValid() {
-			targets[id.Interface()] = related
+	key := reflect.New(sourceKeyType)
+	queueRows(batch, rel, target, sql, keys, key.Interface(), func(related reflect.Value) {
+		for _, i := range byKey[key.Elem().Interface()] {
+			if field := structAt(objects, i).FieldByName(rel.SourceField); field.IsValid() && field.CanSet() && field.Kind() == reflect.Slice {
+				appendRelated(field, related)
+			}
 		}
 	})
-
-	return func() {
-		for _, pair := range junction {
-			related, found := targets[pair[1]]
-			if !found {
-				continue
-			}
-			for _, i := range byKey[pair[0]] {
-				if field := structAt(objects, i).FieldByName(rel.SourceField); field.IsValid() && field.CanSet() && field.Kind() == reflect.Slice {
-					appendRelated(field, related)
-				}
-			}
-		}
-	}, nil
+	return nil
 }
 
 // Helper functions

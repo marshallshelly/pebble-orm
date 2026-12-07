@@ -76,19 +76,12 @@ func buildSelectSQL(s selectSpec) (string, []interface{}, error) {
 		}
 	}
 
-	// WHERE, numbered continuing from join args.
+	// WHERE and HAVING continue the numbering from the join args.
 	if len(s.where) > 0 {
-		wb := NewWhereBuilderWithStart(paramNum)
-		wb.conditions = s.where
-		whereSQL, whereArgs, err := wb.Build()
-		if err != nil {
+		sql.WriteString(" WHERE ")
+		var err error
+		if args, err = writeConditions(&sql, args, 0, s.where); err != nil {
 			return "", nil, fmt.Errorf("failed to build WHERE clause: %w", err)
-		}
-		if whereSQL != "" {
-			sql.WriteString(" ")
-			sql.WriteString(whereSQL)
-			args = append(args, whereArgs...)
-			paramNum += len(whereArgs)
 		}
 	}
 
@@ -97,40 +90,37 @@ func buildSelectSQL(s selectSpec) (string, []interface{}, error) {
 		sql.WriteString(strings.Join(s.groupBy, ", "))
 	}
 
-	// HAVING, numbered continuing from WHERE args.
 	if len(s.having) > 0 {
-		hb := NewWhereBuilderWithStart(paramNum)
-		hb.conditions = s.having
-		havingSQL, havingArgs, err := hb.Build()
-		if err != nil {
+		sql.WriteString(" HAVING ")
+		var err error
+		if args, err = writeConditions(&sql, args, 0, s.having); err != nil {
 			return "", nil, fmt.Errorf("failed to build HAVING clause: %w", err)
 		}
-		if havingSQL != "" {
-			havingSQL = strings.Replace(havingSQL, "WHERE", "HAVING", 1)
-			sql.WriteString(" ")
-			sql.WriteString(havingSQL)
-			args = append(args, havingArgs...)
-			paramNum += len(havingArgs)
+	}
+
+	for i, order := range s.orderBy {
+		if i == 0 {
+			sql.WriteString(" ORDER BY ")
+		} else {
+			sql.WriteString(", ")
+		}
+		sql.WriteString(order.Column)
+		sql.WriteByte(' ')
+		sql.WriteString(string(order.Direction))
+		if order.NullsPos != NullsDefault {
+			sql.WriteByte(' ')
+			sql.WriteString(string(order.NullsPos))
 		}
 	}
 
-	if len(s.orderBy) > 0 {
-		sql.WriteString(" ORDER BY ")
-		parts := make([]string, len(s.orderBy))
-		for i, order := range s.orderBy {
-			parts[i] = order.Column + " " + string(order.Direction)
-			if order.NullsPos != NullsDefault {
-				parts[i] += " " + string(order.NullsPos)
-			}
-		}
-		sql.WriteString(strings.Join(parts, ", "))
-	}
-
+	var buf [20]byte
 	if s.limit != nil {
-		fmt.Fprintf(&sql, " LIMIT %d", *s.limit)
+		sql.WriteString(" LIMIT ")
+		sql.Write(strconv.AppendInt(buf[:0], int64(*s.limit), 10))
 	}
 	if s.offset != nil {
-		fmt.Fprintf(&sql, " OFFSET %d", *s.offset)
+		sql.WriteString(" OFFSET ")
+		sql.Write(strconv.AppendInt(buf[:0], int64(*s.offset), 10))
 	}
 	if s.forUpdate {
 		sql.WriteString(" FOR UPDATE")
@@ -150,16 +140,10 @@ func buildCountSQL(table *schema.TableMetadata, where []Condition) (string, []in
 
 	var args []interface{}
 	if len(where) > 0 {
-		wb := NewWhereBuilder()
-		wb.conditions = where
-		whereSQL, whereArgs, err := wb.Build()
-		if err != nil {
+		sql.WriteString(" WHERE ")
+		var err error
+		if args, err = writeConditions(&sql, nil, 0, where); err != nil {
 			return "", nil, err
-		}
-		if whereSQL != "" {
-			sql.WriteString(" ")
-			sql.WriteString(whereSQL)
-			args = append(args, whereArgs...)
 		}
 	}
 	return sql.String(), args, nil
@@ -193,28 +177,28 @@ func buildInsertSQL(s insertSpec) (string, []interface{}, error) {
 	sql.WriteString(schema.QuoteReservedIdent(s.table.Name))
 
 	// rowValues[i][c] is row i's value for table column c, or unset.
-	position := make(map[string]int, len(s.table.Columns))
-	for c, col := range s.table.Columns {
-		position[col.Name] = c
-	}
+	ncols := len(s.table.Columns)
+	info := fieldPlan(s.table, s.table.GoType)
+	insertable := insertColumns(s.table, info, true)
+	flat := make([]interface{}, len(s.rows)*ncols)
 	rowValues := make([][]interface{}, len(s.rows))
-	used := make([]bool, len(s.table.Columns))
+	used := make([]bool, ncols)
 	for i, row := range s.rows {
-		if t := reflect.TypeOf(row); t != s.table.GoType && (t == nil || t.Kind() != reflect.Pointer || t.Elem() != s.table.GoType) {
+		v := reflect.ValueOf(row)
+		if v.Kind() == reflect.Pointer && v.Type().Elem() == s.table.GoType && !v.IsNil() {
+			v = v.Elem()
+		}
+		if !v.IsValid() || v.Type() != s.table.GoType {
 			return "", nil, fmt.Errorf("row %d is %T, not %s", i, row, s.table.GoType)
 		}
-		cols, vals, err := structToValues(row, s.table, true)
-		if err != nil {
+		values := flat[i*ncols : (i+1)*ncols : (i+1)*ncols]
+		if err := insertValues(v, s.table, info, insertable, values); err != nil {
 			return "", nil, fmt.Errorf("failed to extract values from row %d: %w", i, err)
 		}
-		values := make([]interface{}, len(s.table.Columns))
-		for c := range values {
-			values[c] = unset
-		}
-		for j, col := range cols {
-			c := position[col]
-			values[c] = vals[j]
-			used[c] = true
+		for c, value := range values {
+			if value != unset {
+				used[c] = true
+			}
 		}
 		rowValues[i] = values
 	}
@@ -306,7 +290,7 @@ func setValue(table *schema.TableMetadata, column string, value interface{}) (in
 	if col == nil || value == nil {
 		return value, nil
 	}
-	return columnValue(*col, reflect.ValueOf(value))
+	return columnValue(*col, value)
 }
 
 // unset marks a column a row leaves to its default; nil would be SQL NULL.
@@ -314,7 +298,7 @@ var unset interface{} = new(struct{ unset bool })
 
 type updateSpec struct {
 	table     *schema.TableMetadata
-	sets      map[string]interface{}
+	sets      []setClause
 	where     []Condition
 	returning []string
 }
@@ -329,38 +313,30 @@ func buildUpdateSQL(s updateSpec) (string, []interface{}, error) {
 	}
 
 	var sql strings.Builder
-	var args []interface{}
-	paramNum := 1
+	args := make([]interface{}, 0, len(s.sets)+len(s.where))
 
 	sql.WriteString("UPDATE ")
 	sql.WriteString(schema.QuoteReservedIdent(s.table.Name))
 	sql.WriteString(" SET ")
 
-	// Sorted, so one call shape is one statement text: in pgx's default mode
-	// every distinct text is prepared separately on each connection.
-	setClauses := make([]string, 0, len(s.sets))
-	for _, col := range slices.Sorted(maps.Keys(s.sets)) {
-		value, err := setValue(s.table, col, s.sets[col])
+	for i, set := range s.sets {
+		value, err := setValue(s.table, set.column, set.value)
 		if err != nil {
 			return "", nil, err
 		}
-		setClauses = append(setClauses, fmt.Sprintf("%s = $%d", schema.QuoteReservedIdent(col), paramNum))
-		args = append(args, value)
-		paramNum++
+		if i > 0 {
+			sql.WriteString(", ")
+		}
+		sql.WriteString(schema.QuoteReservedIdent(set.column))
+		sql.WriteString(" = ")
+		args = bind(&sql, args, 0, value)
 	}
-	sql.WriteString(strings.Join(setClauses, ", "))
 
 	if len(s.where) > 0 {
-		wb := NewWhereBuilderWithStart(paramNum)
-		wb.conditions = s.where
-		whereSQL, whereArgs, err := wb.Build()
-		if err != nil {
+		sql.WriteString(" WHERE ")
+		var err error
+		if args, err = writeConditions(&sql, args, 0, s.where); err != nil {
 			return "", nil, fmt.Errorf("failed to build WHERE clause: %w", err)
-		}
-		if whereSQL != "" {
-			sql.WriteString(" ")
-			sql.WriteString(whereSQL)
-			args = append(args, whereArgs...)
 		}
 	}
 
@@ -391,16 +367,10 @@ func buildDeleteSQL(s deleteSpec) (string, []interface{}, error) {
 	sql.WriteString(schema.QuoteReservedIdent(s.table.Name))
 
 	if len(s.where) > 0 {
-		wb := NewWhereBuilder()
-		wb.conditions = s.where
-		whereSQL, whereArgs, err := wb.Build()
-		if err != nil {
+		sql.WriteString(" WHERE ")
+		var err error
+		if args, err = writeConditions(&sql, nil, 0, s.where); err != nil {
 			return "", nil, fmt.Errorf("failed to build WHERE clause: %w", err)
-		}
-		if whereSQL != "" {
-			sql.WriteString(" ")
-			sql.WriteString(whereSQL)
-			args = append(args, whereArgs...)
 		}
 	}
 
@@ -434,13 +404,14 @@ func queryRows[T any](ctx context.Context, db DB, table *schema.TableMetadata, s
 	defer rows.Close()
 
 	var results []T
+	var zero T
 	scanner := newRowScanner(table)
 	for rows.Next() {
-		var item T
-		if err := scanner.scan(rows, &item); err != nil {
+		// Scanned in place: a separate item would be copied, and escape.
+		results = append(results, zero)
+		if err := scanner.scan(rows, &results[len(results)-1]); err != nil {
 			return nil, err
 		}
-		results = append(results, item)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

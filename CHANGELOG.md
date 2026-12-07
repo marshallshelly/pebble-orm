@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.32.0] - 2026-12-07
+
 ### Added
 
 - `SelectQuery.Into[U]()` reads rows into another struct, matched to the
@@ -17,18 +19,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `First` returns `pgx.ErrNoRows` when nothing matches, so callers can test
   it with `errors.Is`. It returned a plain "no rows found" error.
-- Building a 100-row INSERT takes 45µs instead of 111µs, with 417
+- Building a 100-row INSERT takes 24µs instead of 111µs, with 119
   allocations instead of 1,968.
+- Reading rows no longer allocates per field. A 1,000-row select spends
+  49µs in pebble instead of 152µs, with 25 allocations instead of 2,000.
+- A select by id spends 0.5µs in pebble instead of 3.1µs.
 - Preloads resolve key fields once per query instead of once per row. A
   three-level preload allocates half as much.
-- A manyToMany preload reads each target row once, not once per source
-  that has it.
+- A manyToMany preload is one query joining the junction table, not two.
 - `In` and `NotIn` bind the list as one array, `= ANY($1)` and
   `<> ALL($1)`, as pgx recommends, when every value has one type pgx can
   encode as an array. A query is now one prepared statement whatever the
   list length, and lists are no longer limited to 65,535 values.
 - Other lists, such as mixed types or types with their own methods, still
   get one parameter per value.
+- UPDATE writes columns in the order `Set` was called.
 
 ### Fixed
 
@@ -67,6 +72,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   in `exec` and `simple_protocol` modes.
 - `[]uuid.UUID` values and WHERE arguments failed to encode in `exec` and
   `simple_protocol` modes.
+- `Condition.ValueSQL` was ignored on `=`, `<>`, `<`, `<=`, `>`, `>=`,
+  `LIKE`, `ILIKE` and `NOT LIKE`.
 
 ## [1.31.0] - 2026-12-03
 
@@ -1218,7 +1225,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - golangci-lint integration.
 - GoReleaser configuration for multi-platform releases.
 
-[unreleased]: https://github.com/marshallshelly/pebble-orm/compare/v1.31.0...HEAD
+[unreleased]: https://github.com/marshallshelly/pebble-orm/compare/v1.32.0...HEAD
+[1.32.0]: https://github.com/marshallshelly/pebble-orm/compare/v1.31.0...v1.32.0
 [1.31.0]: https://github.com/marshallshelly/pebble-orm/compare/v1.30.0...v1.31.0
 [1.30.0]: https://github.com/marshallshelly/pebble-orm/compare/v1.29.3...v1.30.0
 [1.29.3]: https://github.com/marshallshelly/pebble-orm/compare/v1.29.2...v1.29.3

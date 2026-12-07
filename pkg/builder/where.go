@@ -62,172 +62,185 @@ func (w *WhereBuilder) Build() (string, []interface{}, error) {
 	if len(w.conditions) == 0 {
 		return "", nil, nil
 	}
-
-	var args []interface{}
-	sql, newArgs, err := w.buildConditions(w.conditions, w.paramStart)
+	var sql strings.Builder
+	sql.WriteString("WHERE ")
+	args, err := writeConditions(&sql, nil, w.paramStart-1, w.conditions)
 	if err != nil {
 		return "", nil, err
 	}
-
-	args = append(args, newArgs...)
-	return "WHERE " + sql, args, nil
+	return sql.String(), args, nil
 }
 
-// buildConditions recursively builds conditions.
-func (w *WhereBuilder) buildConditions(conditions []Condition, paramStart int) (string, []interface{}, error) {
-	if len(conditions) == 0 {
-		return "", nil, nil
-	}
-
-	var parts []string
-	var args []interface{}
-	paramNum := paramStart
-
+// writeConditions writes conditions joined by their logic into sql and appends
+// their values to args. A value appended as args[i] is placeholder
+// $(offset+i+1), so a statement builder passes every earlier argument in args
+// and an offset of 0.
+func writeConditions(sql *strings.Builder, args []interface{}, offset int, conditions []Condition) ([]interface{}, error) {
 	for i, cond := range conditions {
-		// Handle grouped conditions
-		if len(cond.Group) > 0 {
-			groupSQL, groupArgs, err := w.buildConditions(cond.Group, paramNum)
-			if err != nil {
-				return "", nil, err
-			}
-			parts = append(parts, "("+groupSQL+")")
-			args = append(args, groupArgs...)
-			paramNum += len(groupArgs)
-		} else {
-			// Build individual condition
-			condSQL, condArgs, err := w.buildCondition(cond, paramNum)
-			if err != nil {
-				return "", nil, err
-			}
-
-			if cond.Not {
-				condSQL = "NOT (" + condSQL + ")"
-			}
-			for k, a := range condArgs {
-				if ids, ok := uuidSlice(reflect.ValueOf(a)); ok {
-					condArgs[k] = ids
-				}
-			}
-
-			parts = append(parts, condSQL)
-			args = append(args, condArgs...)
-			paramNum += len(condArgs)
-		}
-
-		// Add logic operator between conditions
-		if i < len(conditions)-1 {
-			logic := conditions[i+1].Logic
+		if i > 0 {
+			logic := cond.Logic
 			if logic == "" {
 				logic = LogicAnd
 			}
-			parts[len(parts)-1] += " " + string(logic)
+			sql.WriteByte(' ')
+			sql.WriteString(string(logic))
+			sql.WriteByte(' ')
+		}
+		var err error
+		if len(cond.Group) > 0 {
+			sql.WriteByte('(')
+			args, err = writeConditions(sql, args, offset, cond.Group)
+			sql.WriteByte(')')
+		} else {
+			if cond.Not {
+				sql.WriteString("NOT (")
+			}
+			first := len(args)
+			args, err = writeCondition(sql, args, offset, cond)
+			if cond.Not {
+				sql.WriteByte(')')
+			}
+			for k := first; k < len(args); k++ {
+				if ids, ok := uuidSlice(reflect.ValueOf(args[k])); ok {
+					args[k] = ids
+				}
+			}
+		}
+		if err != nil {
+			return nil, err
 		}
 	}
-
-	return strings.Join(parts, " "), args, nil
+	return args, nil
 }
 
-// buildCondition builds a single condition.
-func (w *WhereBuilder) buildCondition(cond Condition, paramNum int) (string, []interface{}, error) {
+// bind appends value to args and writes its placeholder.
+func bind(sql *strings.Builder, args []interface{}, offset int, value interface{}) []interface{} {
+	args = append(args, value)
+	var buf [20]byte
+	sql.WriteByte('$')
+	sql.Write(strconv.AppendInt(buf[:0], int64(offset+len(args)), 10))
+	return args
+}
+
+// writeCondition writes one condition.
+func writeCondition(sql *strings.Builder, args []interface{}, offset int, cond Condition) ([]interface{}, error) {
 	column := cond.Column
 	operator := cond.Operator
 	value := cond.Value
 
 	// Raw conditions embed Value directly as SQL instead of parameterizing it.
 	// Used by the subquery helpers (InSubquery, ExistsSubquery, ...). Any $n
-	// placeholders inside the raw SQL are renumbered to start at paramNum, and
-	// cond.Args are returned so the outer builder appends them and advances the
-	// parameter counter.
+	// placeholders inside the raw SQL are renumbered to follow args, and
+	// cond.Args are appended after them.
 	if cond.Raw {
 		raw, ok := value.(string)
 		if !ok {
-			return "", nil, fmt.Errorf("raw condition requires string value, got %T", value)
+			return nil, fmt.Errorf("raw condition requires string value, got %T", value)
 		}
-		raw = shiftPlaceholders(raw, paramNum-1)
-		if column == "" {
-			// EXISTS (subquery) / NOT EXISTS (subquery)
-			return fmt.Sprintf("%s %s", operator, raw), cond.Args, nil
+		if column != "" { // EXISTS (subquery) / NOT EXISTS (subquery) have none
+			sql.WriteString(column)
+			sql.WriteByte(' ')
 		}
-		return fmt.Sprintf("%s %s %s", column, operator, raw), cond.Args, nil
+		sql.WriteString(string(operator))
+		sql.WriteByte(' ')
+		sql.WriteString(shiftPlaceholders(raw, offset+len(args)))
+		return append(args, cond.Args...), nil
 	}
 
 	switch operator {
-	case OpEqual, OpNotEqual, OpGreaterThan, OpGreaterThanOrEqual, OpLessThan, OpLessThanOrEqual:
-		return fmt.Sprintf("%s %s $%d", column, operator, paramNum), []interface{}{value}, nil
-
-	case OpLike, OpILike, OpNotLike:
-		return fmt.Sprintf("%s %s $%d", column, operator, paramNum), []interface{}{value}, nil
-
 	case OpIn, OpNotIn:
 		values, err := expandInValues(value)
 		if err != nil {
-			return "", nil, err
+			return nil, err
 		}
 
 		// An empty list has a definite answer, and `IN ()` is a syntax error.
-		// Returning no args leaves the caller's paramNum untouched.
+		// Binding nothing leaves later numbering untouched.
 		if len(values) == 0 {
 			if operator == OpIn {
-				return "FALSE", nil, nil
+				sql.WriteString("FALSE")
+			} else {
+				sql.WriteString("TRUE")
 			}
-			return "TRUE", nil, nil
+			return args, nil
 		}
 
+		sql.WriteString(column)
 		// One array parameter, as pgx documents: one statement text whatever
 		// the list length, and no 65535-parameter ceiling.
 		if array, ok := arrayArg(values); ok {
 			if operator == OpIn {
-				return fmt.Sprintf("%s = ANY($%d)", column, paramNum), []interface{}{array}, nil
+				sql.WriteString(" = ANY(")
+			} else {
+				sql.WriteString(" <> ALL(")
 			}
-			return fmt.Sprintf("%s <> ALL($%d)", column, paramNum), []interface{}{array}, nil
+			args = bind(sql, args, offset, array)
+			sql.WriteByte(')')
+			return args, nil
 		}
-
-		placeholders := make([]string, len(values))
-		for i := range values {
-			placeholders[i] = fmt.Sprintf("$%d", paramNum+i)
+		sql.WriteByte(' ')
+		sql.WriteString(string(operator))
+		sql.WriteString(" (")
+		for i, v := range values {
+			if i > 0 {
+				sql.WriteString(", ")
+			}
+			args = bind(sql, args, offset, v)
 		}
-
-		sql := fmt.Sprintf("%s %s (%s)", column, operator, strings.Join(placeholders, ", "))
-		return sql, values, nil
+		sql.WriteByte(')')
+		return args, nil
 
 	case OpIsNull:
-		return fmt.Sprintf("%s IS NULL", column), nil, nil
+		sql.WriteString(column)
+		sql.WriteString(" IS NULL")
+		return args, nil
 
 	case OpIsNotNull:
-		return fmt.Sprintf("%s IS NOT NULL", column), nil, nil
+		sql.WriteString(column)
+		sql.WriteString(" IS NOT NULL")
+		return args, nil
 
 	case OpBetween:
 		// Expect value to be [min, max]
 		values, ok := value.([]interface{})
 		if !ok || len(values) != 2 {
-			return "", nil, fmt.Errorf("BETWEEN operator requires [min, max] array")
+			return nil, fmt.Errorf("BETWEEN operator requires [min, max] array")
 		}
-
-		sql := fmt.Sprintf("%s BETWEEN $%d AND $%d", column, paramNum, paramNum+1)
-		return sql, values, nil
+		sql.WriteString(column)
+		sql.WriteString(" BETWEEN ")
+		args = bind(sql, args, offset, values[0])
+		sql.WriteString(" AND ")
+		return bind(sql, args, offset, values[1]), nil
 
 	case OpExists:
 		// Expect value to be a subquery string
 		subquery, ok := value.(string)
 		if !ok {
-			return "", nil, fmt.Errorf("EXISTS operator requires subquery string")
+			return nil, fmt.Errorf("EXISTS operator requires subquery string")
 		}
-
-		return fmt.Sprintf("EXISTS (%s)", subquery), nil, nil
+		sql.WriteString("EXISTS (")
+		sql.WriteString(subquery)
+		sql.WriteByte(')')
+		return args, nil
 
 	default:
-		// PostgreSQL-specific operators (@>, <@, ?, ?|, ?&, &&, ~, ~*, !~, @@, ...)
-		// parameterize like any comparison; PostgreSQL infers the parameter type
-		// from the operator context.
+		// Comparisons, LIKE, and PostgreSQL-specific operators (@>, <@, ?, ?|,
+		// ?&, &&, ~, ~*, !~, @@, ...) all parameterize the same way; PostgreSQL
+		// infers the parameter type from the operator context.
 		if operator == "" {
-			return "", nil, fmt.Errorf("missing operator")
+			return nil, fmt.Errorf("missing operator")
 		}
-		placeholder := fmt.Sprintf("$%d", paramNum)
-		if cond.ValueSQL != "" {
-			// Wrap the placeholder in a SQL expression (e.g. to_tsquery($n)).
-			placeholder = fmt.Sprintf(cond.ValueSQL, placeholder)
+		sql.WriteString(column)
+		sql.WriteByte(' ')
+		sql.WriteString(string(operator))
+		sql.WriteByte(' ')
+		if cond.ValueSQL == "" {
+			return bind(sql, args, offset, value), nil
 		}
-		return fmt.Sprintf("%s %s %s", column, operator, placeholder), []interface{}{value}, nil
+		// Wrap the placeholder in a SQL expression (e.g. to_tsquery($n)).
+		args = append(args, value)
+		sql.WriteString(fmt.Sprintf(cond.ValueSQL, "$"+strconv.Itoa(offset+len(args))))
+		return args, nil
 	}
 }
 

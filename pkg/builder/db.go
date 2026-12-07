@@ -21,8 +21,8 @@ type DB interface {
 // tableOf returns T's metadata, registering T on first use. A model that fails
 // to register leaves it nil, and building the query reports that.
 func tableOf[T any]() *schema.TableMetadata {
-	var model T
-	table, _ := registry.GetOrRegister(model)
+	// A nil *T: boxing a T value would copy the whole struct on every query.
+	table, _ := registry.GetOrRegister((*T)(nil))
 	return table
 }
 
@@ -38,7 +38,7 @@ func Insert[T any](db DB) *InsertQuery[T] {
 
 // Update starts an UPDATE: builder.Update[User](db).Set("name", "Ada").Where(...).Exec(ctx).
 func Update[T any](db DB) *UpdateQuery[T] {
-	return &UpdateQuery[T]{db: db, table: tableOf[T](), sets: map[string]interface{}{}}
+	return &UpdateQuery[T]{db: db, table: tableOf[T]()}
 }
 
 // Delete starts a DELETE: builder.Delete[User](db).Where(...).Exec(ctx).

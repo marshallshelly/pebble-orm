@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"unsafe"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -15,22 +16,21 @@ import (
 
 // rowScanner scans the rows of one result into structs of one table. Which
 // field each column goes to is worked out on the first row and reused for the
-// rest, so a result costs one lookup per column rather than one per column per
-// row. Use a new rowScanner for each result.
+// rest; the per-type part of that comes from fieldPlan's cache, so a result
+// only matches column names to positions. Use a new rowScanner for each result.
 type rowScanner struct {
 	table      *schema.TableMetadata
 	structType reflect.Type
 	fields     []scanField
 	targets    []interface{}
 	discard    interface{}
+	key        interface{} // when set, receives result column 0
 }
 
 // scanField is where one result column goes in the struct.
 type scanField struct {
-	position int   // the column's position in the result
-	index    []int // the field's reflect index path
-	jsonb    bool
-	array    reflect.Type // the underlying slice type, for named Scanner slices
+	position int // the column's position in the result
+	fieldInfo
 }
 
 func newRowScanner(table *schema.TableMetadata) *rowScanner {
@@ -50,14 +50,19 @@ func (s *rowScanner) scan(rows pgx.Rows, dest interface{}) error {
 	}
 
 	if s.structType != destValue.Type() {
-		s.plan(rows, destValue)
+		s.plan(rows, destValue.Type())
 	}
 
 	var jsonbTargets []*jsonbScanTarget
 	var arrayTargets []*arrayScanTarget
 
+	base := reflect.ValueOf(dest).UnsafePointer()
 	for i := range s.fields {
 		f := &s.fields[i]
+		if f.ptrType != nil {
+			s.targets[f.position] = fieldPointer(f.ptrType, base, f.offset)
+			continue
+		}
 		field := destValue.FieldByIndex(f.index)
 		switch {
 		case f.jsonb:
@@ -92,42 +97,33 @@ func (s *rowScanner) scan(rows pgx.Rows, dest interface{}) error {
 	return nil
 }
 
-// plan maps the result's columns to fields of destValue's type. A column the
-// table doesn't define, or whose field can't be set, is read and discarded.
-func (s *rowScanner) plan(rows pgx.Rows, destValue reflect.Value) {
+// plan maps the result's columns to fields of t. A column the table doesn't
+// define, or whose field can't be set, is read and discarded; a column the
+// result repeats takes its last value.
+func (s *rowScanner) plan(rows pgx.Rows, t reflect.Type) {
 	fieldDescriptions := rows.FieldDescriptions()
+	info := fieldPlan(s.table, t)
 
-	columnMap := make(map[string]int, len(fieldDescriptions))
-	for i, fd := range fieldDescriptions {
-		columnMap[fd.Name] = i
-	}
-
-	s.structType = destValue.Type()
-	s.fields = s.fields[:0]
-	for _, col := range s.table.Columns {
-		position, ok := columnMap[col.Name]
-		if !ok {
+	s.structType = t
+	s.fields = make([]scanField, 0, len(s.table.Columns))
+	for c, col := range s.table.Columns {
+		if info[c].index == nil {
 			continue
 		}
-
-		field := destValue.FieldByName(col.GoField)
-		if !field.IsValid() || !field.CanSet() {
-			continue
+		for i := len(fieldDescriptions) - 1; i >= 0; i-- {
+			if fieldDescriptions[i].Name == col.Name {
+				s.fields = append(s.fields, scanField{position: i, fieldInfo: info[c]})
+				break
+			}
 		}
-
-		structField, _ := s.structType.FieldByName(col.GoField)
-		s.fields = append(s.fields, scanField{
-			position: position,
-			index:    structField.Index,
-			// JSONB columns use intermediate scanning if the type doesn't implement Scanner
-			jsonb: col.IsJSONB && !implementsScanner(field.Type()),
-			array: arrayScanType(col, field.Type()),
-		})
 	}
 
 	s.targets = make([]interface{}, len(fieldDescriptions))
 	for i := range s.targets {
 		s.targets[i] = &s.discard
+	}
+	if s.key != nil && len(s.targets) > 0 {
+		s.targets[0] = s.key
 	}
 }
 
@@ -231,113 +227,177 @@ func implementsValuer(t reflect.Type) bool {
 	return false
 }
 
-// fieldIndexCache holds each column's reflect index path, keyed by table and Go
-// type: FieldByName on every column of every row was a third of an insert's cost.
-var fieldIndexCache sync.Map
+// fieldInfo is where one table column lives in a Go type and how it scans.
+type fieldInfo struct {
+	index []int // reflect index path; nil when the type has no settable field
+	// jsonb: a nullable JSONB column into a field that can't be nil. pgx's JSON
+	// codec decodes every other JSONB field itself, but refuses NULL into a
+	// struct or scalar; these are scanned as bytes and unmarshalled, so NULL
+	// leaves the zero value.
+	jsonb bool
+	array reflect.Type
 
-type fieldIndexKey struct {
+	// For a field scanned directly and reached without a pointer: its byte
+	// offset in the struct, and the type word of a *F interface, so a row's
+	// scan target is built like &u.Name rather than by Addr().Interface(),
+	// whose pointer-type lookup was half of a row's cost.
+	offset  uintptr
+	ptrType unsafe.Pointer
+}
+
+// nilable reports whether pgx can scan SQL NULL into a value of kind k.
+func nilable(k reflect.Kind) bool {
+	return k == reflect.Pointer || k == reflect.Slice || k == reflect.Map || k == reflect.Interface
+}
+
+// eface is the layout of an interface{} value.
+type eface struct{ typ, data unsafe.Pointer }
+
+// fieldPointer returns the field at base+offset as an interface{} holding a
+// pointer whose type word is ptrType.
+func fieldPointer(ptrType, base unsafe.Pointer, offset uintptr) interface{} {
+	var p interface{}
+	e := (*eface)(unsafe.Pointer(&p))
+	e.typ, e.data = ptrType, unsafe.Add(base, offset)
+	return p
+}
+
+// directField returns the offset of the field at index in t and the type word
+// of a pointer to it, or ok false when the path goes through a pointer.
+func directField(t reflect.Type, index []int) (offset uintptr, ptrType unsafe.Pointer, ok bool) {
+	for i, n := range index {
+		if t.Kind() != reflect.Struct {
+			return 0, nil, false
+		}
+		f := t.Field(n)
+		offset += f.Offset
+		t = f.Type
+		if i < len(index)-1 && t.Kind() == reflect.Pointer {
+			return 0, nil, false
+		}
+	}
+	sample := reflect.New(t).Interface()
+	return offset, (*eface)(unsafe.Pointer(&sample)).typ, true
+}
+
+// fieldPlans caches fieldPlan per table and Go type: FieldByName on every
+// column of every row was a third of an insert's cost, and redoing it for
+// every result was half a single-row select's allocations.
+var fieldPlans sync.Map
+
+type fieldPlanKey struct {
 	table *schema.TableMetadata
 	typ   reflect.Type
 }
 
-// fieldIndexes returns the reflect index path of each table column in t, nil
-// for a column t has no field for.
-func fieldIndexes(table *schema.TableMetadata, t reflect.Type) [][]int {
-	key := fieldIndexKey{table, t}
-	if v, ok := fieldIndexCache.Load(key); ok {
-		return v.([][]int)
+// fieldPlan describes, for each column of table, its field in t.
+func fieldPlan(table *schema.TableMetadata, t reflect.Type) []fieldInfo {
+	key := fieldPlanKey{table, t}
+	if v, ok := fieldPlans.Load(key); ok {
+		return v.([]fieldInfo)
 	}
-	index := make([][]int, len(table.Columns))
+	zero := reflect.New(t).Elem()
+	plan := make([]fieldInfo, len(table.Columns))
 	for i, col := range table.Columns {
-		if f, ok := t.FieldByName(col.GoField); ok {
-			index[i] = f.Index
+		f, ok := t.FieldByName(col.GoField)
+		if !ok {
+			continue
 		}
+		if v, err := zero.FieldByIndexErr(f.Index); err != nil || !v.CanSet() {
+			continue
+		}
+		info := fieldInfo{
+			index: f.Index,
+			jsonb: col.IsJSONB && col.Nullable && !implementsScanner(f.Type) && !nilable(f.Type.Kind()),
+			array: arrayScanType(col, f.Type),
+		}
+		if !info.jsonb && info.array == nil {
+			info.offset, info.ptrType, _ = directField(t, f.Index)
+		}
+		plan[i] = info
 	}
-	fieldIndexCache.Store(key, index)
-	return index
+	fieldPlans.Store(key, plan)
+	return plan
 }
 
-// structToValues converts a struct to column names and values.
-// It intelligently omits fields from INSERT when:
-// 1. Field has AutoIncrement (existing behavior)
-// 2. Field has a database Default and the Go value is zero (new smart behavior)
-// 3. For JSONB columns, automatically marshals values to JSON bytes.
+// structToValues converts a struct to the column names and values an INSERT
+// of it sets; see insertColumns and insertValues.
 func structToValues(model interface{}, table *schema.TableMetadata, skipPrimaryKey bool) ([]string, []interface{}, error) {
-	modelValue := reflect.ValueOf(model)
-	if modelValue.Kind() == reflect.Pointer {
-		modelValue = modelValue.Elem()
-	}
-
+	modelValue := reflect.Indirect(reflect.ValueOf(model))
 	if modelValue.Kind() != reflect.Struct {
 		return nil, nil, fmt.Errorf("model must be a struct")
 	}
-
-	columns := make([]string, 0, len(table.Columns))
-	values := make([]interface{}, 0, len(table.Columns))
-	index := fieldIndexes(table, modelValue.Type())
-
-	for i, col := range table.Columns {
-		// Skip primary key with auto-increment (existing behavior)
-		if skipPrimaryKey && table.IsPrimaryKey(col.Name) && col.AutoIncrement {
-			continue
-		}
-
-		// Generated columns are always computed by the database; a value can
-		// never be inserted into them (PostgreSQL errors with 428C9).
-		if col.Generated != nil {
-			continue
-		}
-
-		if index[i] == nil {
-			continue
-		}
-		field := modelValue.FieldByIndex(index[i])
-
-		// Smart default detection: Skip zero-valued fields that have database defaults
-		// This allows natural non-pointer types like:
-		//   ID string `po:"id,uuid,default(gen_random_uuid())"`
-		// Instead of requiring:
-		//   ID *string `po:"id,uuid,default(gen_random_uuid())"`
-		if col.Default != nil && field.IsZero() {
-			continue
-		}
-
-		// Skip identity and serial columns when zero (they're auto-generated)
-		if (col.Identity != nil || col.AutoIncrement) && field.IsZero() {
-			continue
-		}
-
-		columns = append(columns, col.Name)
-
-		value, err := columnValue(col, field)
-		if err != nil {
-			return nil, nil, err
-		}
-		values = append(values, value)
+	info := fieldPlan(table, modelValue.Type())
+	values := make([]interface{}, len(table.Columns))
+	if err := insertValues(modelValue, table, info, insertColumns(table, info, skipPrimaryKey), values); err != nil {
+		return nil, nil, err
 	}
+	var columns []string
+	var set []interface{}
+	for c, v := range values {
+		if v != unset {
+			columns = append(columns, table.Columns[c].Name)
+			set = append(set, v)
+		}
+	}
+	return columns, set, nil
+}
 
-	return columns, values, nil
+// insertColumns reports, per table column, whether an INSERT can ever set it:
+// not an auto-increment primary key when skipPrimaryKey, not generated (the
+// database computes those, and PostgreSQL rejects a value with 428C9), and
+// with a field in the model.
+func insertColumns(table *schema.TableMetadata, info []fieldInfo, skipPrimaryKey bool) []bool {
+	insertable := make([]bool, len(table.Columns))
+	for c, col := range table.Columns {
+		insertable[c] = info[c].index != nil && col.Generated == nil &&
+			!(skipPrimaryKey && col.AutoIncrement && table.IsPrimaryKey(col.Name))
+	}
+	return insertable
+}
+
+// insertValues fills values, one per table column, with what an INSERT of
+// model sets, and unset for a column it leaves to the database. A zero field
+// is left out when its column has a default, an identity or a sequence: that
+// lets a plain `ID string` with default(gen_random_uuid()) work without a
+// pointer. JSONB values are marshalled.
+func insertValues(model reflect.Value, table *schema.TableMetadata, info []fieldInfo, insertable []bool, values []interface{}) error {
+	for c, col := range table.Columns {
+		values[c] = unset
+		if !insertable[c] {
+			continue
+		}
+		field := model.FieldByIndex(info[c].index)
+		if (col.Default != nil || col.Identity != nil || col.AutoIncrement) && field.IsZero() {
+			continue
+		}
+		value, err := columnValue(col, field.Interface())
+		if err != nil {
+			return err
+		}
+		values[c] = value
+	}
+	return nil
 }
 
 // columnValue returns the value to bind for a single column, marshaling JSONB
 // columns whose type does not implement driver.Valuer.
-func columnValue(col schema.ColumnMetadata, field reflect.Value) (interface{}, error) {
-	fieldValue := field.Interface()
-	if col.IsJSONB && !implementsValuer(field.Type()) {
-		jsonBytes, err := marshalJSONB(fieldValue)
+func columnValue(col schema.ColumnMetadata, value interface{}) (interface{}, error) {
+	if col.IsJSONB && !implementsValuer(reflect.TypeOf(value)) {
+		jsonBytes, err := marshalJSONB(value)
 		if err != nil {
 			return nil, fmt.Errorf("failed to marshal JSONB field %s: %w", col.GoField, err)
 		}
 		return jsonBytes, nil
 	}
-	v := field
+	v := reflect.ValueOf(value)
 	if v.Kind() == reflect.Pointer && !v.IsNil() {
 		v = v.Elem()
 	}
 	if ids, ok := uuidSlice(v); ok {
 		return ids, nil
 	}
-	return fieldValue, nil
+	return value, nil
 }
 
 var uuidBytes = reflect.TypeFor[[16]byte]()

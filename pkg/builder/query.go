@@ -51,7 +51,7 @@ type InsertQuery[T any] struct {
 type UpdateQuery[T any] struct {
 	db        DB
 	table     *schema.TableMetadata
-	sets      map[string]interface{}
+	sets      []setClause
 	where     []Condition
 	returning []string
 }
@@ -201,3 +201,11 @@ const (
 	// DoUpdate updates on conflict.
 	DoUpdate ConflictAction = "DO UPDATE SET"
 )
+
+// setClause is one column = value of an UPDATE, kept in the order Set was
+// called, so one call shape is one statement text (pgx prepares every distinct
+// text separately on each connection).
+type setClause struct {
+	column string
+	value  interface{}
+}
