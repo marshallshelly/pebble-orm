@@ -252,26 +252,6 @@ func TestPreloadAPI(t *testing.T) {
 	}
 }
 
-func TestHelperFunctions_ToPascalCase(t *testing.T) {
-	tests := []struct {
-		input    string
-		expected string
-	}{
-		{"author_id", "AuthorID"},
-		{"user_profile_id", "UserProfileID"},
-		{"id", "ID"},
-		{"name", "Name"},
-		{"", ""},
-	}
-
-	for _, tt := range tests {
-		result := toPascalCase(tt.input)
-		if result != tt.expected {
-			t.Errorf("toPascalCase(%s) = %s, expected %s", tt.input, result, tt.expected)
-		}
-	}
-}
-
 func TestHelperFunctions_ToSnakeCase(t *testing.T) {
 	tests := []struct {
 		input    string
@@ -381,57 +361,4 @@ func TestRelationshipTargetType(t *testing.T) {
 
 	// Clean up
 	registry.Clear()
-}
-
-func TestToPascalCase(t *testing.T) {
-	tests := []struct {
-		input    string
-		expected string
-	}{
-		// Common initialisms
-		{"id", "ID"},
-		{"user_id", "UserID"},
-		{"post_id", "PostID"},
-		{"api_key", "APIKey"},
-		{"url", "URL"},
-		{"http_url", "HTTPURL"},
-		{"json_data", "JSONData"},
-		{"html_content", "HTMLContent"},
-		{"sql_query", "SQLQuery"},
-		{"uuid", "UUID"},
-		{"ip_address", "IPAddress"},
-
-		// Regular words
-		{"name", "Name"},
-		{"email", "Email"},
-		{"first_name", "FirstName"},
-		{"last_name", "LastName"},
-		{"created_at", "CreatedAt"},
-		{"updated_at", "UpdatedAt"},
-
-		// Mixed initialisms and regular words
-		{"user_api_key", "UserAPIKey"},
-		{"server_url_path", "ServerURLPath"},
-		{"http_api_endpoint", "HTTPAPIEndpoint"},
-
-		// Edge cases
-		{"", ""},
-		{"a", "A"},
-
-		// Real-world ORM examples
-		{"table_name", "TableName"},
-		{"foreign_key", "ForeignKey"},
-		{"primary_key", "PrimaryKey"},
-		{"created_by_user_id", "CreatedByUserID"},
-		{"api_request_id", "APIRequestID"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.input, func(t *testing.T) {
-			result := toPascalCase(tt.input)
-			if result != tt.expected {
-				t.Errorf("toPascalCase(%q) = %q; expected %q", tt.input, result, tt.expected)
-			}
-		})
-	}
 }

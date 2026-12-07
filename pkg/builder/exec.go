@@ -44,6 +44,12 @@ func buildSelectSQL(s selectSpec) (string, []interface{}, error) {
 		sql.WriteString("DISTINCT ")
 	}
 	if len(s.columns) == 0 || (len(s.columns) == 1 && s.columns[0] == "*") {
+		// A bare * would also return the joined tables' columns, and a shared
+		// name such as id would overwrite the model's own value when scanned.
+		if len(s.joins) > 0 {
+			sql.WriteString(schema.QuoteReservedIdent(s.table.Name))
+			sql.WriteString(".")
+		}
 		sql.WriteString("*")
 	} else {
 		sql.WriteString(strings.Join(s.columns, ", "))

@@ -139,7 +139,7 @@ func TestSelectQuery_ToSQL(t *testing.T) {
 				return Select[TestUser](db).
 					InnerJoin("posts", "posts.user_id = test_user.id")
 			},
-			wantSQL:    "SELECT * FROM test_user INNER JOIN posts ON posts.user_id = test_user.id",
+			wantSQL:    "SELECT test_user.* FROM test_user INNER JOIN posts ON posts.user_id = test_user.id",
 			wantArgLen: 0,
 		},
 		{
@@ -148,7 +148,7 @@ func TestSelectQuery_ToSQL(t *testing.T) {
 				return Select[TestUser](db).
 					LeftJoin("posts", "posts.user_id = test_user.id")
 			},
-			wantSQL:    "SELECT * FROM test_user LEFT JOIN posts ON posts.user_id = test_user.id",
+			wantSQL:    "SELECT test_user.* FROM test_user LEFT JOIN posts ON posts.user_id = test_user.id",
 			wantArgLen: 0,
 		},
 		{

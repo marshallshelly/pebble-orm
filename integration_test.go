@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -1655,6 +1656,82 @@ func TestIntegration_PreloadBatching(t *testing.T) {
 // TestIntegration_PreloadSharedParent checks nested preloads below a belongsTo
 // that several rows share: every value copy of the parent gets its relations,
 // and a parent shared through a pointer gets them once.
+// TestIntegration_JoinAndPreloadFields: a join without Columns keeps the
+// model's own id, a preload target never queried directly loads, a foreign key
+// on a field not named after its column loads, and manyToMany attaches every
+// target.
+func TestIntegration_JoinAndPreloadFields(t *testing.T) {
+	_, connStr, cleanup := setupTestDB(t)
+	defer cleanup()
+	ctx := context.Background()
+
+	type JTag struct {
+		ID   int    `po:"id,primaryKey,serial"`
+		Name string `po:"name,text,notNull"`
+	}
+	type JComment struct {
+		ID     int    `po:"id,primaryKey,serial"`
+		Parent int    `po:"j_post_id,integer,notNull"`
+		Body   string `po:"body,text,notNull"`
+	}
+	type JWriter struct {
+		ID   int    `po:"id,primaryKey,serial"`
+		Name string `po:"name,text,notNull"`
+	}
+	type JPost struct {
+		ID       int        `po:"id,primaryKey,serial"`
+		Writer   int        `po:"writer,integer,notNull"`
+		Title    string     `po:"title,text,notNull"`
+		By       *JWriter   `po:"-,belongsTo,foreignKey(writer),references(id)"`
+		Comments []JComment `po:"-,hasMany,foreignKey(j_post_id),references(id)"`
+		Tags     []JTag     `po:"-,manyToMany,joinTable(j_post_tags)"`
+	}
+	db, err := pgxpool.New(ctx, connStr)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(ctx, `
+		CREATE TABLE j_writer (id serial PRIMARY KEY, name text NOT NULL);
+		CREATE TABLE j_post (id serial PRIMARY KEY, writer integer NOT NULL, title text NOT NULL);
+		CREATE TABLE j_comment (id serial PRIMARY KEY, j_post_id integer NOT NULL, body text NOT NULL);
+		CREATE TABLE j_tag (id serial PRIMARY KEY, name text NOT NULL);
+		CREATE TABLE j_post_tags (j_post_id integer NOT NULL, j_tag_id integer NOT NULL);
+		INSERT INTO j_writer VALUES (7, 'ann'), (8, 'bob');
+		INSERT INTO j_post VALUES (1, 7, 'one'), (2, 8, 'two');
+		INSERT INTO j_comment VALUES (1, 1, 'a'), (2, 1, 'b'), (3, 2, 'c');
+		INSERT INTO j_tag VALUES (1, 'go'), (2, 'sql');
+		INSERT INTO j_post_tags VALUES (1, 1), (1, 2), (2, 1);`); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+
+	joined, err := builder.Select[JPost](db).InnerJoin("j_writer", "j_writer.id = j_post.writer").
+		Where(builder.Eq("j_writer.name", "bob")).All(ctx)
+	if err != nil {
+		t.Fatalf("join: %v", err)
+	}
+	if len(joined) != 1 || joined[0].ID != 2 {
+		t.Fatalf("join returned %+v, want post 2 (a bare * gave it the writer's id, 8)", joined)
+	}
+
+	posts, err := builder.Select[JPost](db).OrderByAsc("id").Preload("By", "Comments", "Tags").All(ctx)
+	if err != nil {
+		t.Fatalf("preload: %v", err)
+	}
+	got := fmt.Sprint(len(posts))
+	for _, p := range posts {
+		var tags []string
+		for _, tag := range p.Tags {
+			tags = append(tags, tag.Name)
+		}
+		slices.Sort(tags)
+		got += fmt.Sprintf(" | %d by=%v comments=%d tags=%v", p.ID, p.By != nil && p.By.ID == p.Writer, len(p.Comments), tags)
+	}
+	if want := "2 | 1 by=true comments=2 tags=[go sql] | 2 by=true comments=1 tags=[go]"; got != want {
+		t.Errorf("preload got  %s\nwant %s", got, want)
+	}
+}
+
 func TestIntegration_PreloadSharedParent(t *testing.T) {
 	_, connStr, cleanup := setupTestDB(t)
 	defer cleanup()

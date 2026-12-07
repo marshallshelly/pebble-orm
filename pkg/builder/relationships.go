@@ -119,12 +119,13 @@ func (q *relationshipLoader) loadRelationships(ctx context.Context, results inte
 }
 
 // relationshipTarget resolves the table a relationship points at, by Go type
-// when known and by table name otherwise.
+// when known (registering it, as the builders do for T) and by table name
+// otherwise.
 func relationshipTarget(rel *schema.RelationshipMetadata) (*schema.TableMetadata, error) {
 	var target *schema.TableMetadata
 	var err error
 	if rel.TargetType != nil {
-		target, err = registry.Get(rel.TargetType)
+		target, err = registry.GetOrRegister(reflect.Zero(rel.TargetType).Interface())
 	} else {
 		target, err = registry.GetByName(rel.TargetTable)
 	}
@@ -139,11 +140,11 @@ func relationshipTarget(rel *schema.RelationshipMetadata) (*schema.TableMetadata
 func queueRelationship(batch *pgx.Batch, objects reflect.Value, rel *schema.RelationshipMetadata, source, target *schema.TableMetadata) (func(), error) {
 	switch rel.Type {
 	case schema.BelongsTo:
-		queueBelongsTo(batch, objects, rel, target)
+		queueBelongsTo(batch, objects, rel, source, target)
 	case schema.HasOne:
-		queueHasOne(batch, objects, rel, target)
+		queueHasOne(batch, objects, rel, source, target)
 	case schema.HasMany:
-		queueHasMany(batch, objects, rel, target)
+		queueHasMany(batch, objects, rel, source, target)
 	case schema.ManyToMany:
 		return queueManyToMany(batch, objects, rel, source, target)
 	default:
@@ -248,11 +249,12 @@ func queueRows(batch *pgx.Batch, rel *schema.RelationshipMetadata, target *schem
 
 // queueBelongsTo loads a belongsTo relationship.
 // Example: Post belongsTo User (post.user_id -> users.id)
-func queueBelongsTo(batch *pgx.Batch, objects reflect.Value, rel *schema.RelationshipMetadata, target *schema.TableMetadata) {
+func queueBelongsTo(batch *pgx.Batch, objects reflect.Value, rel *schema.RelationshipMetadata, source, target *schema.TableMetadata) {
+	fkField, refField := goField(source, rel.ForeignKey), goField(target, rel.References)
 	var keys []interface{}
 	byKey := make(map[interface{}][]int)
 	for i := 0; i < objects.Len(); i++ {
-		fk := structAt(objects, i).FieldByName(toPascalCase(rel.ForeignKey))
+		fk := structAt(objects, i).FieldByName(fkField)
 		if !fk.IsValid() || isZeroValue(fk.Interface()) {
 			continue
 		}
@@ -268,7 +270,7 @@ func queueBelongsTo(batch *pgx.Batch, objects reflect.Value, rel *schema.Relatio
 
 	sql := fmt.Sprintf("SELECT * FROM %s WHERE %s = ANY($1)", schema.QuoteReservedIdent(target.Name), schema.QuoteReservedIdent(rel.References))
 	queueRows(batch, rel, target, sql, keys, func(related reflect.Value) {
-		id := related.Elem().FieldByName(toPascalCase(rel.References))
+		id := related.Elem().FieldByName(refField)
 		if !id.IsValid() {
 			return
 		}
@@ -283,11 +285,12 @@ func queueBelongsTo(batch *pgx.Batch, objects reflect.Value, rel *schema.Relatio
 // parentKeys collects the distinct referenced keys of objects, for hasOne,
 // hasMany and manyToMany, and maps each key to every object that has it: rows
 // below a shared belongsTo hold separate copies of the same parent.
-func parentKeys(objects reflect.Value, rel *schema.RelationshipMetadata) ([]interface{}, map[interface{}][]int) {
+func parentKeys(objects reflect.Value, rel *schema.RelationshipMetadata, source *schema.TableMetadata) ([]interface{}, map[interface{}][]int) {
+	refField := goField(source, rel.References)
 	keys := make([]interface{}, 0, objects.Len())
 	byKey := make(map[interface{}][]int)
 	for i := 0; i < objects.Len(); i++ {
-		pk := structAt(objects, i).FieldByName(toPascalCase(rel.References))
+		pk := structAt(objects, i).FieldByName(refField)
 		if !pk.IsValid() {
 			continue
 		}
@@ -302,15 +305,16 @@ func parentKeys(objects reflect.Value, rel *schema.RelationshipMetadata) ([]inte
 
 // queueHasOne loads a hasOne relationship.
 // Example: User hasOne Profile (profiles.user_id -> users.id)
-func queueHasOne(batch *pgx.Batch, objects reflect.Value, rel *schema.RelationshipMetadata, target *schema.TableMetadata) {
-	keys, byKey := parentKeys(objects, rel)
+func queueHasOne(batch *pgx.Batch, objects reflect.Value, rel *schema.RelationshipMetadata, source, target *schema.TableMetadata) {
+	keys, byKey := parentKeys(objects, rel, source)
+	fkField := goField(target, rel.ForeignKey)
 	if len(keys) == 0 {
 		return
 	}
 
 	sql := fmt.Sprintf("SELECT * FROM %s WHERE %s = ANY($1)", schema.QuoteReservedIdent(target.Name), schema.QuoteReservedIdent(rel.ForeignKey))
 	queueRows(batch, rel, target, sql, keys, func(related reflect.Value) {
-		fk := related.Elem().FieldByName(toPascalCase(rel.ForeignKey))
+		fk := related.Elem().FieldByName(fkField)
 		if !fk.IsValid() {
 			return
 		}
@@ -334,8 +338,9 @@ func initSlices(objects reflect.Value, rel *schema.RelationshipMetadata) {
 
 // queueHasMany loads a hasMany relationship.
 // Example: User hasMany Posts (posts.user_id -> users.id)
-func queueHasMany(batch *pgx.Batch, objects reflect.Value, rel *schema.RelationshipMetadata, target *schema.TableMetadata) {
-	keys, byKey := parentKeys(objects, rel)
+func queueHasMany(batch *pgx.Batch, objects reflect.Value, rel *schema.RelationshipMetadata, source, target *schema.TableMetadata) {
+	keys, byKey := parentKeys(objects, rel, source)
+	fkField := goField(target, rel.ForeignKey)
 	initSlices(objects, rel)
 	if len(keys) == 0 {
 		return
@@ -343,7 +348,7 @@ func queueHasMany(batch *pgx.Batch, objects reflect.Value, rel *schema.Relations
 
 	sql := fmt.Sprintf("SELECT * FROM %s WHERE %s = ANY($1)", schema.QuoteReservedIdent(target.Name), schema.QuoteReservedIdent(rel.ForeignKey))
 	queueRows(batch, rel, target, sql, keys, func(related reflect.Value) {
-		fk := related.Elem().FieldByName(toPascalCase(rel.ForeignKey))
+		fk := related.Elem().FieldByName(fkField)
 		if !fk.IsValid() {
 			return
 		}
@@ -364,7 +369,7 @@ func queueManyToMany(batch *pgx.Batch, objects reflect.Value, rel *schema.Relati
 		return nil, fmt.Errorf("manyToMany relationship requires a junction table")
 	}
 
-	keys, byKey := parentKeys(objects, rel)
+	keys, byKey := parentKeys(objects, rel, source)
 	initSlices(objects, rel)
 	if len(keys) == 0 {
 		return nil, nil
@@ -376,12 +381,12 @@ func queueManyToMany(batch *pgx.Batch, objects reflect.Value, rel *schema.Relati
 
 	// Junction keys scan into the struct fields' own types: pgx decodes into
 	// int32, [16]byte and so on otherwise, which never equal the map keys.
-	refField := toPascalCase(rel.References)
-	sourceKeyType, err := pkFieldType(source.GoType, refField)
+	targetRef := goField(target, rel.References)
+	sourceKeyType, err := pkFieldType(source.GoType, goField(source, rel.References))
 	if err != nil {
 		return nil, fmt.Errorf("source %w", err)
 	}
-	targetKeyType, err := pkFieldType(target.GoType, refField)
+	targetKeyType, err := pkFieldType(target.GoType, targetRef)
 	if err != nil {
 		return nil, fmt.Errorf("target %w", err)
 	}
@@ -409,17 +414,18 @@ func queueManyToMany(batch *pgx.Batch, objects reflect.Value, rel *schema.Relati
 		return nil
 	})
 
+	// Each target once, however many sources share it.
 	sql := fmt.Sprintf(
-		"SELECT t.* FROM %s t INNER JOIN %s j ON t.%s = j.%s WHERE j.%s = ANY($1)",
+		"SELECT * FROM %s WHERE %s IN (SELECT %s FROM %s WHERE %s = ANY($1))",
 		schema.QuoteReservedIdent(target.Name),
-		schema.QuoteReservedIdent(*rel.JoinTable),
 		schema.QuoteReservedIdent(rel.References),
 		schema.QuoteReservedIdent(targetFKCol),
+		schema.QuoteReservedIdent(*rel.JoinTable),
 		schema.QuoteReservedIdent(sourceFKCol),
 	)
 	targets := make(map[interface{}]reflect.Value)
 	queueRows(batch, rel, target, sql, keys, func(related reflect.Value) {
-		if id := related.Elem().FieldByName(refField); id.IsValid() {
+		if id := related.Elem().FieldByName(targetRef); id.IsValid() {
 			targets[id.Interface()] = related
 		}
 	})
@@ -441,111 +447,13 @@ func queueManyToMany(batch *pgx.Batch, objects reflect.Value, rel *schema.Relati
 
 // Helper functions
 
-// commonInitialisms contains Go initialisms that should be all uppercase.
-// See: https://github.com/golang/lint/blob/master/lint.go
-var commonInitialisms = map[string]bool{
-	"ACL":   true,
-	"API":   true,
-	"ASCII": true,
-	"CPU":   true,
-	"CSS":   true,
-	"DNS":   true,
-	"EOF":   true,
-	"GUID":  true,
-	"HTML":  true,
-	"HTTP":  true,
-	"HTTPS": true,
-	"ID":    true,
-	"IP":    true,
-	"JSON":  true,
-	"LHS":   true,
-	"QPS":   true,
-	"RAM":   true,
-	"RHS":   true,
-	"RPC":   true,
-	"SLA":   true,
-	"SMTP":  true,
-	"SQL":   true,
-	"SSH":   true,
-	"TCP":   true,
-	"TLS":   true,
-	"TTL":   true,
-	"UDP":   true,
-	"UI":    true,
-	"UID":   true,
-	"UUID":  true,
-	"URI":   true,
-	"URL":   true,
-	"UTF8":  true,
-	"VM":    true,
-	"XML":   true,
-	"XMPP":  true,
-	"XSRF":  true,
-	"XSS":   true,
-}
-
-// toPascalCase converts snake_case to PascalCase for field names.
-// Handles Go initialisms properly (e.g., "user_id" -> "UserID", not "UserId").
-func toPascalCase(s string) string {
-	if s == "" {
-		return ""
+// goField is the Go field that holds column in table, or "" when the table has
+// no such column (FieldByName("") is then invalid and the row is skipped).
+func goField(table *schema.TableMetadata, column string) string {
+	if c := table.GetColumnByName(column); c != nil {
+		return c.GoField
 	}
-
-	// Split by underscore
-	parts := make([]string, 0)
-	currentPart := make([]rune, 0)
-
-	for _, ch := range s {
-		if ch == '_' {
-			if len(currentPart) > 0 {
-				parts = append(parts, string(currentPart))
-				currentPart = make([]rune, 0)
-			}
-		} else {
-			currentPart = append(currentPart, ch)
-		}
-	}
-	if len(currentPart) > 0 {
-		parts = append(parts, string(currentPart))
-	}
-
-	// Capitalize each part, checking for initialisms
-	result := make([]string, 0, len(parts))
-	for _, part := range parts {
-		if part == "" {
-			continue
-		}
-
-		// Check if this part is a common initialism (case-insensitive)
-		var upperPart strings.Builder
-		for _, ch := range part {
-			upperPart.WriteString(string(toUpper(ch)))
-		}
-
-		if commonInitialisms[upperPart.String()] {
-			result = append(result, upperPart.String())
-		} else {
-			// Capitalize first letter, keep rest as-is
-			capitalized := string(toUpper(rune(part[0]))) + part[1:]
-			result = append(result, capitalized)
-		}
-	}
-
-	// Join all parts
-	var final strings.Builder
-	for _, part := range result {
-		final.WriteString(part)
-	}
-
-	return final.String()
-}
-
-// toUpper converts a character to uppercase.
-func toUpper(ch rune) rune {
-	if ch >= 'a' && ch <= 'z' {
-		return ch - 32
-	}
-	return ch
+	return ""
 }
 
 // toSnakeCase converts PascalCase to snake_case.

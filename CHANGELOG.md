@@ -19,9 +19,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it with `errors.Is`. It returned a plain "no rows found" error.
 - Building a 100-row INSERT takes 45µs instead of 111µs, with 417
   allocations instead of 1,968.
+- Preloads resolve key fields once per query instead of once per row. A
+  three-level preload allocates half as much.
+- A manyToMany preload reads each target row once, not once per source
+  that has it.
 
 ### Fixed
 
+- A select with a join and no `Columns` wrote `SELECT *`, so a joined
+  column with the same name as one of the model's (`id`, `created_at`)
+  overwrote the model's value without an error. It now selects
+  `table.*`.
+- A preload failed with "not registered" when its target model had not
+  been used in a query of its own first.
+- A preload found key fields by converting the column name to PascalCase,
+  so a key column on a field with another name (`Parent` for `post_id`)
+  never loaded. It now reads the field from the model's tags.
 - A field of a type named `UUID` (Go's `uuid`, `google/uuid`, `pgtype.UUID`)
   with no type option became a `text` column. It is now `uuid`.
 - Preloads keyed by a `[16]byte` UUID type failed in `exec` and
