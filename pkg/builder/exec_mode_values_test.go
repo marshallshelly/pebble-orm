@@ -1,6 +1,8 @@
 package builder
 
 import (
+	"encoding/json"
+	"encoding/json/jsontext"
 	"reflect"
 	"testing"
 	"uuid"
@@ -27,7 +29,7 @@ func TestBuildInsertSQL_AllDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sql, args, err := buildInsertSQL(insertSpec{table: table, rows: []interface{}{counterRow{}, counterRow{}}})
+	sql, args, err := buildInsertSQL(insertSpec{table: table, rows: []any{counterRow{}, counterRow{}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,5 +61,43 @@ func TestValuesEncodeWithoutColumnTypes(t *testing.T) {
 	}
 	if !reflect.DeepEqual(args[1], wantIDs) || !reflect.DeepEqual(args[2], wantIDs) {
 		t.Errorf("uuid slice args = %#v, %#v, want []pgtype.UUID", args[1], args[2])
+	}
+}
+
+type jsonName string
+
+type jsonMarshalName string
+
+func (jsonMarshalName) MarshalJSON() ([]byte, error) { return []byte(`"custom"`), nil }
+
+// marshalJSONB follows pgx's JSONCodec: text that is already JSON goes as is,
+// everything else is marshalled.
+func TestMarshalJSONBMatchesPgx(t *testing.T) {
+	text := `{"a": 1}`
+	var nilPtr *struct{ A int }
+	cases := []struct {
+		name string
+		in   any
+		want any
+	}{
+		{"string", text, text},
+		{"*string", &text, text},
+		{"named string", jsonName(text), text},
+		{"[]byte", []byte(text), text},
+		{"json.RawMessage", json.RawMessage(text), text},
+		{"jsontext.Value", jsontext.Value(text), text},
+		{"MarshalJSON wins over the string kind", jsonMarshalName("x"), `"custom"`},
+		{"struct", struct{ A int }{1}, `{"A":1}`},
+		{"map", map[string]int{"a": 1}, `{"a":1}`},
+		{"nil", nil, nil},
+		{"nil pointer", nilPtr, nil},
+		{"nil []byte", []byte(nil), nil},
+		{"nil map", map[string]int(nil), nil},
+	}
+	for _, c := range cases {
+		got, err := marshalJSONB(c.in)
+		if err != nil || got != c.want {
+			t.Errorf("%s: got %#v, %v; want %#v", c.name, got, err, c.want)
+		}
 	}
 }

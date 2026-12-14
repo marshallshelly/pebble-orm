@@ -30,13 +30,13 @@ type selectSpec struct {
 
 // buildSelectSQL assembles a SELECT statement with sequential placeholder
 // numbering across JOIN, WHERE and HAVING clauses.
-func buildSelectSQL(s selectSpec) (string, []interface{}, error) {
+func buildSelectSQL(s selectSpec) (string, []any, error) {
 	if s.table == nil {
 		return "", nil, fmt.Errorf("table metadata not available")
 	}
 
 	var sql strings.Builder
-	var args []interface{}
+	var args []any
 	paramNum := 1
 
 	sql.WriteString("SELECT ")
@@ -130,7 +130,7 @@ func buildSelectSQL(s selectSpec) (string, []interface{}, error) {
 }
 
 // buildCountSQL assembles a SELECT COUNT(*) statement with an optional WHERE.
-func buildCountSQL(table *schema.TableMetadata, where []Condition) (string, []interface{}, error) {
+func buildCountSQL(table *schema.TableMetadata, where []Condition) (string, []any, error) {
 	if table == nil {
 		return "", nil, fmt.Errorf("table metadata not available")
 	}
@@ -138,7 +138,7 @@ func buildCountSQL(table *schema.TableMetadata, where []Condition) (string, []in
 	sql.WriteString("SELECT COUNT(*) FROM ")
 	sql.WriteString(schema.QuoteReservedIdent(table.Name))
 
-	var args []interface{}
+	var args []any
 	if len(where) > 0 {
 		sql.WriteString(" WHERE ")
 		var err error
@@ -151,7 +151,7 @@ func buildCountSQL(table *schema.TableMetadata, where []Condition) (string, []in
 
 type insertSpec struct {
 	table      *schema.TableMetadata
-	rows       []interface{}
+	rows       []any
 	returning  []string
 	onConflict *OnConflict
 }
@@ -161,7 +161,7 @@ type insertSpec struct {
 // left out); the column list is every column some row sets, in table order,
 // and a row that leaves one out gets DEFAULT there. A row therefore stores the
 // same values in a batch as it would alone, whatever order the rows come in.
-func buildInsertSQL(s insertSpec) (string, []interface{}, error) {
+func buildInsertSQL(s insertSpec) (string, []any, error) {
 	if s.table == nil {
 		return "", nil, fmt.Errorf("table metadata not available")
 	}
@@ -170,7 +170,7 @@ func buildInsertSQL(s insertSpec) (string, []interface{}, error) {
 	}
 
 	var sql strings.Builder
-	var args []interface{}
+	var args []any
 	paramNum := 1
 
 	sql.WriteString("INSERT INTO ")
@@ -180,8 +180,8 @@ func buildInsertSQL(s insertSpec) (string, []interface{}, error) {
 	ncols := len(s.table.Columns)
 	info := fieldPlan(s.table, s.table.GoType)
 	insertable := insertColumns(s.table, info, true)
-	flat := make([]interface{}, len(s.rows)*ncols)
-	rowValues := make([][]interface{}, len(s.rows))
+	flat := make([]any, len(s.rows)*ncols)
+	rowValues := make([][]any, len(s.rows))
 	used := make([]bool, ncols)
 	for i, row := range s.rows {
 		v := reflect.ValueOf(row)
@@ -223,7 +223,7 @@ func buildInsertSQL(s insertSpec) (string, []interface{}, error) {
 	}
 	sql.WriteString(") VALUES ")
 
-	args = make([]interface{}, 0, len(s.rows)*len(columns))
+	args = make([]any, 0, len(s.rows)*len(columns))
 	var num []byte
 	for i, values := range rowValues {
 		if i > 0 {
@@ -285,7 +285,7 @@ func buildInsertSQL(s insertSpec) (string, []interface{}, error) {
 
 // setValue prepares a value assigned to a column by name the way an inserted
 // field is prepared, so JSONB and UUID slices encode in every exec mode.
-func setValue(table *schema.TableMetadata, column string, value interface{}) (interface{}, error) {
+func setValue(table *schema.TableMetadata, column string, value any) (any, error) {
 	col := table.GetColumnByName(column)
 	if col == nil || value == nil {
 		return value, nil
@@ -294,7 +294,7 @@ func setValue(table *schema.TableMetadata, column string, value interface{}) (in
 }
 
 // unset marks a column a row leaves to its default; nil would be SQL NULL.
-var unset interface{} = new(struct{ unset bool })
+var unset any = new(struct{ unset bool })
 
 type updateSpec struct {
 	table     *schema.TableMetadata
@@ -304,7 +304,7 @@ type updateSpec struct {
 }
 
 // buildUpdateSQL assembles an UPDATE with SET assignments numbered before WHERE.
-func buildUpdateSQL(s updateSpec) (string, []interface{}, error) {
+func buildUpdateSQL(s updateSpec) (string, []any, error) {
 	if s.table == nil {
 		return "", nil, fmt.Errorf("table metadata not available")
 	}
@@ -313,7 +313,7 @@ func buildUpdateSQL(s updateSpec) (string, []interface{}, error) {
 	}
 
 	var sql strings.Builder
-	args := make([]interface{}, 0, len(s.sets)+len(s.where))
+	args := make([]any, 0, len(s.sets)+len(s.where))
 
 	sql.WriteString("UPDATE ")
 	sql.WriteString(schema.QuoteReservedIdent(s.table.Name))
@@ -355,13 +355,13 @@ type deleteSpec struct {
 }
 
 // buildDeleteSQL assembles a DELETE statement.
-func buildDeleteSQL(s deleteSpec) (string, []interface{}, error) {
+func buildDeleteSQL(s deleteSpec) (string, []any, error) {
 	if s.table == nil {
 		return "", nil, fmt.Errorf("table metadata not available")
 	}
 
 	var sql strings.Builder
-	var args []interface{}
+	var args []any
 
 	sql.WriteString("DELETE FROM ")
 	sql.WriteString(schema.QuoteReservedIdent(s.table.Name))
@@ -385,8 +385,8 @@ func buildDeleteSQL(s deleteSpec) (string, []interface{}, error) {
 // ---- Shared execution ----------------------------------------------------
 
 // toAnySlice converts a typed slice to []interface{} for the shared builders.
-func toAnySlice[T any](values []T) []interface{} {
-	out := make([]interface{}, len(values))
+func toAnySlice[T any](values []T) []any {
+	out := make([]any, len(values))
 	for i := range values {
 		out[i] = values[i]
 	}
@@ -396,7 +396,7 @@ func toAnySlice[T any](values []T) []interface{} {
 // queryRows scans every row of the query into a []T, then loads any preloads
 // through the same executor (so it works inside a transaction). Result rows are
 // closed before preload queries, which a single-connection transaction requires.
-func queryRows[T any](ctx context.Context, db DB, table *schema.TableMetadata, sqlStr string, args []interface{}, preloads []string) ([]T, error) {
+func queryRows[T any](ctx context.Context, db DB, table *schema.TableMetadata, sqlStr string, args []any, preloads []string) ([]T, error) {
 	rows, err := db.Query(ctx, sqlStr, args...)
 	if err != nil {
 		return nil, err
@@ -428,7 +428,7 @@ func queryRows[T any](ctx context.Context, db DB, table *schema.TableMetadata, s
 }
 
 // execWrite runs a write statement, returning the affected/returned row count.
-func execWrite(ctx context.Context, db DB, sqlStr string, args []interface{}, hasReturning bool) (int64, error) {
+func execWrite(ctx context.Context, db DB, sqlStr string, args []any, hasReturning bool) (int64, error) {
 	if !hasReturning {
 		tag, err := db.Exec(ctx, sqlStr, args...)
 		return tag.RowsAffected(), err
@@ -446,7 +446,7 @@ func execWrite(ctx context.Context, db DB, sqlStr string, args []interface{}, ha
 }
 
 // queryCount runs a COUNT(*) statement.
-func queryCount(ctx context.Context, db DB, sqlStr string, args []interface{}) (int64, error) {
+func queryCount(ctx context.Context, db DB, sqlStr string, args []any) (int64, error) {
 	var count int64
 	if err := db.QueryRow(ctx, sqlStr, args...).Scan(&count); err != nil {
 		return 0, err

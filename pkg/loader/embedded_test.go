@@ -65,7 +65,7 @@ func loadDir(t *testing.T, files map[string]string) (map[string]*schema.TableMet
 // An embedded struct's columns belong to the table that embeds it, in
 // declaration order, identically on both model paths.
 func TestEmbeddedStructColumns(t *testing.T) {
-	reflected, err := schema.Parse(reflect.TypeOf(Invoice{}))
+	reflected, err := schema.Parse(reflect.TypeFor[Invoice]())
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
@@ -93,7 +93,7 @@ func TestEmbeddedStructColumns(t *testing.T) {
 // A nil embedded pointer can't be read or written through, so both paths
 // refuse one that carries columns.
 func TestEmbeddedPointerIsRejected(t *testing.T) {
-	if _, err := schema.Parse(reflect.TypeOf(PtrInvoice{})); err == nil || !strings.Contains(err.Error(), "by value") {
+	if _, err := schema.Parse(reflect.TypeFor[PtrInvoice]()); err == nil || !strings.Contains(err.Error(), "by value") {
 		t.Errorf("reflection: err = %v, want embed-by-value error", err)
 	}
 	src := "package models\n\ntype PtrInvoice struct {\n\tID int64 `po:\"id,primaryKey,serial\"`\n\t*SoftDelete\n}\n"

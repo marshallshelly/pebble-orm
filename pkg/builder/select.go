@@ -130,7 +130,7 @@ func (q *SelectQuery[T]) Having(condition Condition) *SelectQuery[T] {
 }
 
 // InnerJoin adds an INNER JOIN.
-func (q *SelectQuery[T]) InnerJoin(table string, condition string, args ...interface{}) *SelectQuery[T] {
+func (q *SelectQuery[T]) InnerJoin(table string, condition string, args ...any) *SelectQuery[T] {
 	q.joins = append(q.joins, Join{
 		Type:      InnerJoin,
 		Table:     table,
@@ -141,7 +141,7 @@ func (q *SelectQuery[T]) InnerJoin(table string, condition string, args ...inter
 }
 
 // LeftJoin adds a LEFT JOIN.
-func (q *SelectQuery[T]) LeftJoin(table string, condition string, args ...interface{}) *SelectQuery[T] {
+func (q *SelectQuery[T]) LeftJoin(table string, condition string, args ...any) *SelectQuery[T] {
 	q.joins = append(q.joins, Join{
 		Type:      LeftJoin,
 		Table:     table,
@@ -152,7 +152,7 @@ func (q *SelectQuery[T]) LeftJoin(table string, condition string, args ...interf
 }
 
 // RightJoin adds a RIGHT JOIN.
-func (q *SelectQuery[T]) RightJoin(table string, condition string, args ...interface{}) *SelectQuery[T] {
+func (q *SelectQuery[T]) RightJoin(table string, condition string, args ...any) *SelectQuery[T] {
 	q.joins = append(q.joins, Join{
 		Type:      RightJoin,
 		Table:     table,
@@ -163,7 +163,7 @@ func (q *SelectQuery[T]) RightJoin(table string, condition string, args ...inter
 }
 
 // FullJoin adds a FULL OUTER JOIN.
-func (q *SelectQuery[T]) FullJoin(table string, condition string, args ...interface{}) *SelectQuery[T] {
+func (q *SelectQuery[T]) FullJoin(table string, condition string, args ...any) *SelectQuery[T] {
 	q.joins = append(q.joins, Join{
 		Type:      FullJoin,
 		Table:     table,
@@ -175,7 +175,7 @@ func (q *SelectQuery[T]) FullJoin(table string, condition string, args ...interf
 
 // LateralJoin adds a LATERAL JOIN clause to the query.
 // LATERAL joins allow subqueries to reference columns from preceding FROM items
-func (q *SelectQuery[T]) LateralJoin(table string, condition string, args ...interface{}) *SelectQuery[T] {
+func (q *SelectQuery[T]) LateralJoin(table string, condition string, args ...any) *SelectQuery[T] {
 	q.joins = append(q.joins, Join{
 		Type:      InnerJoin,
 		Table:     table,
@@ -187,7 +187,7 @@ func (q *SelectQuery[T]) LateralJoin(table string, condition string, args ...int
 }
 
 // LeftLateralJoin adds a LEFT LATERAL JOIN clause to the query.
-func (q *SelectQuery[T]) LeftLateralJoin(table string, condition string, args ...interface{}) *SelectQuery[T] {
+func (q *SelectQuery[T]) LeftLateralJoin(table string, condition string, args ...any) *SelectQuery[T] {
 	q.joins = append(q.joins, Join{
 		Type:      LeftJoin,
 		Table:     table,
@@ -199,7 +199,7 @@ func (q *SelectQuery[T]) LeftLateralJoin(table string, condition string, args ..
 }
 
 // ToSQL generates the SQL query and arguments.
-func (q *SelectQuery[T]) ToSQL() (string, []interface{}, error) {
+func (q *SelectQuery[T]) ToSQL() (string, []any, error) {
 	if q.err != nil {
 		return "", nil, q.err
 	}

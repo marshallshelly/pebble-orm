@@ -252,9 +252,7 @@ func (s *Service) CreateDataExportRequest(ctx context.Context, tenantID, userID,
 		Status:    "pending",
 		Format:    "json",
 		ExpiresAt: &expiresAt,
-		GDPRMetadata: models.GDPRMetadata{
-			CreatedBy: &requestedBy,
-		},
+		CreatedBy: &requestedBy,
 	}
 
 	requests, err := builder.Insert[models.DataExportRequest](s.db).
@@ -281,9 +279,7 @@ func (s *Service) CreateDeletionRequest(ctx context.Context, tenantID, userID, r
 		UserID:      userID,
 		Status:      "pending",
 		RequestType: "user",
-		GDPRMetadata: models.GDPRMetadata{
-			CreatedBy: &requestedBy,
-		},
+		CreatedBy:   &requestedBy,
 	}
 
 	requests, err := builder.Insert[models.DeletionRequest](s.db).

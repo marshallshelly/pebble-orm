@@ -82,6 +82,7 @@ type scanModel struct {
 	Tags     tagList
 	Settings *scanSettings
 	Prefs    scanSettings
+	RawPrefs string
 	hidden   string
 }
 
@@ -91,6 +92,7 @@ var scanTable = &schema.TableMetadata{Name: "models", Columns: []schema.ColumnMe
 	{Name: "tags", GoField: "Tags", SQLType: "text[]"},
 	{Name: "settings", GoField: "Settings", IsJSONB: true},
 	{Name: "prefs", GoField: "Prefs", IsJSONB: true, Nullable: true},
+	{Name: "raw_prefs", GoField: "RawPrefs", IsJSONB: true, Nullable: true},
 	{Name: "created_by", GoField: "CreatedBy"},
 	{Name: "hidden", GoField: "hidden"},
 	{Name: "not_selected", GoField: "Name"},
@@ -166,8 +168,7 @@ func TestRowScannerJSONBError(t *testing.T) {
 	rows := &fakeRows{columns: []string{"settings"}, row: []any{[]byte(`{`)}}
 	var m scanModel
 	err := newRowScanner(scanTable).scan(rows, &m)
-	var syntax *json.SyntaxError
-	if !errors.As(err, &syntax) {
+	if _, ok := errors.AsType[*json.SyntaxError](err); !ok {
 		t.Errorf("malformed JSONB: %v", err)
 	}
 }
@@ -266,5 +267,20 @@ func TestDirectField(t *testing.T) {
 	created, _ := typ.FieldByName("CreatedBy")
 	if _, _, ok := directField(typ, created.Index); ok {
 		t.Error("a field behind an embedded pointer must not be direct")
+	}
+}
+
+// A string field gets the JSON text itself, as from pgx, and "" for NULL.
+func TestRowScannerNullableJSONBIntoString(t *testing.T) {
+	rows := &fakeRows{columns: []string{"raw_prefs"}, row: []any{[]byte(`{"theme": "dark"}`)}}
+	scanner := newRowScanner(scanTable)
+	var a scanModel
+	if err := scanner.scan(rows, &a); err != nil || a.RawPrefs != `{"theme": "dark"}` {
+		t.Fatalf("raw_prefs = %q, %v", a.RawPrefs, err)
+	}
+	rows.row = []any{nil}
+	var b scanModel
+	if err := scanner.scan(rows, &b); err != nil || b.RawPrefs != "" {
+		t.Errorf("NULL raw_prefs = %q, %v", b.RawPrefs, err)
 	}
 }

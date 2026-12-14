@@ -13,7 +13,7 @@ type CTE struct {
 	Name    string
 	Columns []string
 	Query   string
-	Args    []interface{}
+	Args    []any
 }
 
 // CTEBuilder helps build queries with Common Table Expressions
@@ -29,7 +29,7 @@ func NewCTEBuilder() *CTEBuilder {
 }
 
 // Add adds a CTE to the builder
-func (c *CTEBuilder) Add(name, query string, args ...interface{}) *CTEBuilder {
+func (c *CTEBuilder) Add(name, query string, args ...any) *CTEBuilder {
 	c.ctes = append(c.ctes, CTE{
 		Name:  name,
 		Query: query,
@@ -39,7 +39,7 @@ func (c *CTEBuilder) Add(name, query string, args ...interface{}) *CTEBuilder {
 }
 
 // AddWithColumns adds a CTE with explicit column names
-func (c *CTEBuilder) AddWithColumns(name string, columns []string, query string, args ...interface{}) *CTEBuilder {
+func (c *CTEBuilder) AddWithColumns(name string, columns []string, query string, args ...any) *CTEBuilder {
 	c.ctes = append(c.ctes, CTE{
 		Name:    name,
 		Columns: columns,
@@ -50,13 +50,13 @@ func (c *CTEBuilder) AddWithColumns(name string, columns []string, query string,
 }
 
 // Build generates the WITH clause SQL
-func (c *CTEBuilder) Build() (string, []interface{}) {
+func (c *CTEBuilder) Build() (string, []any) {
 	if len(c.ctes) == 0 {
 		return "", nil
 	}
 
 	var parts []string
-	var allArgs []interface{}
+	var allArgs []any
 
 	for _, cte := range c.ctes {
 		var ctePart string
@@ -83,7 +83,7 @@ type CTESelect[T any] struct {
 }
 
 // WithCTE adds a CTE to the query
-func (q *SelectQuery[T]) WithCTE(name, query string, args ...interface{}) *CTESelect[T] {
+func (q *SelectQuery[T]) WithCTE(name, query string, args ...any) *CTESelect[T] {
 	cteSelect := &CTESelect[T]{
 		SelectQuery: q,
 		cteBuilder:  NewCTEBuilder(),
@@ -93,13 +93,13 @@ func (q *SelectQuery[T]) WithCTE(name, query string, args ...interface{}) *CTESe
 }
 
 // AndCTE adds another CTE to the query
-func (q *CTESelect[T]) AndCTE(name, query string, args ...interface{}) *CTESelect[T] {
+func (q *CTESelect[T]) AndCTE(name, query string, args ...any) *CTESelect[T] {
 	q.cteBuilder.Add(name, query, args...)
 	return q
 }
 
 // ToSQL builds the complete SQL with CTEs
-func (q *CTESelect[T]) ToSQL() (string, []interface{}, error) {
+func (q *CTESelect[T]) ToSQL() (string, []any, error) {
 	// Build CTE clause
 	cteSQL, cteArgs := q.cteBuilder.Build()
 
@@ -154,9 +154,9 @@ type RecursiveCTE struct {
 	Name           string
 	Columns        []string
 	BaseQuery      string
-	BaseArgs       []interface{}
+	BaseArgs       []any
 	RecursiveQuery string
-	RecursiveArgs  []interface{}
+	RecursiveArgs  []any
 }
 
 // CTERecursiveBuilder helps build recursive CTEs
@@ -175,21 +175,21 @@ func NewRecursiveCTE(name string, columns []string) *CTERecursiveBuilder {
 }
 
 // BaseCase sets the base case query
-func (r *CTERecursiveBuilder) BaseCase(query string, args ...interface{}) *CTERecursiveBuilder {
+func (r *CTERecursiveBuilder) BaseCase(query string, args ...any) *CTERecursiveBuilder {
 	r.cte.BaseQuery = query
 	r.cte.BaseArgs = args
 	return r
 }
 
 // RecursiveCase sets the recursive case query
-func (r *CTERecursiveBuilder) RecursiveCase(query string, args ...interface{}) *CTERecursiveBuilder {
+func (r *CTERecursiveBuilder) RecursiveCase(query string, args ...any) *CTERecursiveBuilder {
 	r.cte.RecursiveQuery = query
 	r.cte.RecursiveArgs = args
 	return r
 }
 
 // Build generates the recursive CTE SQL
-func (r *CTERecursiveBuilder) Build() (string, []interface{}) {
+func (r *CTERecursiveBuilder) Build() (string, []any) {
 	var columnsPart string
 	if len(r.cte.Columns) > 0 {
 		columnsPart = fmt.Sprintf(" (%s)", strings.Join(r.cte.Columns, ", "))

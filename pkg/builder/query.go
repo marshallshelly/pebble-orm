@@ -10,7 +10,7 @@ import (
 // Query represents a generic database query.
 type Query interface {
 	// ToSQL generates the SQL query and parameter values.
-	ToSQL() (sql string, args []interface{}, err error)
+	ToSQL() (sql string, args []any, err error)
 }
 
 // Executable represents a query that can be executed.
@@ -68,7 +68,7 @@ type DeleteQuery[T any] struct {
 type Condition struct {
 	Column   string
 	Operator Operator
-	Value    interface{}
+	Value    any
 	Logic    LogicOperator
 	Not      bool
 	Group    []Condition // For grouped conditions
@@ -82,7 +82,7 @@ type Condition struct {
 	// its own $n placeholders (e.g. a subquery built with NewSubquery(sql,
 	// args...)). The placeholders are renumbered to the outer query's position
 	// and these args are appended in order.
-	Args []interface{}
+	Args []any
 }
 
 // Join represents a JOIN clause.
@@ -90,7 +90,7 @@ type Join struct {
 	Type      JoinType
 	Table     string
 	Condition string
-	Args      []interface{}
+	Args      []any
 	Lateral   bool // true for LATERAL joins
 }
 
@@ -105,7 +105,7 @@ type OrderBy struct {
 type OnConflict struct {
 	Columns []string
 	Action  ConflictAction
-	Updates map[string]interface{}
+	Updates map[string]any
 }
 
 // Operator represents a comparison operator.
@@ -207,5 +207,5 @@ const (
 // text separately on each connection).
 type setClause struct {
 	column string
-	value  interface{}
+	value  any
 }

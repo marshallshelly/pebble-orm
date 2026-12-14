@@ -29,7 +29,7 @@ func buildPreloadTree(paths []string) preloadTree {
 	root := preloadTree{}
 	for _, path := range paths {
 		node := root
-		for _, field := range strings.Split(path, ".") {
+		for field := range strings.SplitSeq(path, ".") {
 			if node[field] == nil {
 				node[field] = preloadTree{}
 			}
@@ -50,7 +50,7 @@ type preloadLevel struct {
 // loadRelationships loads the preloads one depth at a time. Every query for a
 // depth is sent in one pgx batch, so sibling preloads share a round trip; the
 // next depth then loads on the objects this one produced.
-func (q *relationshipLoader) loadRelationships(ctx context.Context, results interface{}) error {
+func (q *relationshipLoader) loadRelationships(ctx context.Context, results any) error {
 	if len(q.preloads) == 0 {
 		return nil
 	}
@@ -193,7 +193,7 @@ func structAt(objects reflect.Value, i int) reflect.Value {
 
 // keyValue returns a field's value as a map key and query argument, with a
 // non-nil pointer dereferenced.
-func keyValue(field reflect.Value) interface{} {
+func keyValue(field reflect.Value) any {
 	if field.Kind() == reflect.Pointer && !field.IsNil() {
 		return field.Elem().Interface()
 	}
@@ -222,7 +222,7 @@ func appendRelated(field reflect.Value, related reflect.Value) {
 // queueRows queues sql and scans each result row into a new target struct,
 // handing it to assign. A non-nil key receives the result's first column, which
 // must not be one of target's columns.
-func queueRows(batch *pgx.Batch, rel *schema.RelationshipMetadata, target *schema.TableMetadata, sql string, keys []interface{}, key interface{}, assign func(related reflect.Value)) {
+func queueRows(batch *pgx.Batch, rel *schema.RelationshipMetadata, target *schema.TableMetadata, sql string, keys []any, key any, assign func(related reflect.Value)) {
 	scanner := newRowScanner(target)
 	scanner.key = key
 	batch.Queue(sql, convertToTypedSlice(keys)).Query(func(rows pgx.Rows) error {
@@ -244,8 +244,8 @@ func queueRows(batch *pgx.Batch, rel *schema.RelationshipMetadata, target *schem
 // Example: Post belongsTo User (post.user_id -> users.id)
 func queueBelongsTo(batch *pgx.Batch, objects reflect.Value, rel *schema.RelationshipMetadata, source, target *schema.TableMetadata) {
 	fkField, refField := goField(source, rel.ForeignKey), goField(target, rel.References)
-	var keys []interface{}
-	byKey := make(map[interface{}][]int)
+	var keys []any
+	byKey := make(map[any][]int)
 	for i := 0; i < objects.Len(); i++ {
 		fk := structAt(objects, i).FieldByName(fkField)
 		if !fk.IsValid() || isZeroValue(fk.Interface()) {
@@ -278,10 +278,10 @@ func queueBelongsTo(batch *pgx.Batch, objects reflect.Value, rel *schema.Relatio
 // parentKeys collects the distinct referenced keys of objects, for hasOne,
 // hasMany and manyToMany, and maps each key to every object that has it: rows
 // below a shared belongsTo hold separate copies of the same parent.
-func parentKeys(objects reflect.Value, rel *schema.RelationshipMetadata, source *schema.TableMetadata) ([]interface{}, map[interface{}][]int) {
+func parentKeys(objects reflect.Value, rel *schema.RelationshipMetadata, source *schema.TableMetadata) ([]any, map[any][]int) {
 	refField := goField(source, rel.References)
-	keys := make([]interface{}, 0, objects.Len())
-	byKey := make(map[interface{}][]int, objects.Len())
+	keys := make([]any, 0, objects.Len())
+	byKey := make(map[any][]int, objects.Len())
 	// A key's first index is a one-element window of positions, so a key held
 	// by one object allocates nothing; a repeat outgrows the window and copies.
 	positions := make([]int, objects.Len())
@@ -436,7 +436,7 @@ func toLower(ch rune) rune {
 }
 
 // isZeroValue checks if a value is the zero value for its type.
-func isZeroValue(v interface{}) bool {
+func isZeroValue(v any) bool {
 	if v == nil {
 		return true
 	}
@@ -475,7 +475,7 @@ func pkFieldType(structType reflect.Type, fieldName string) (reflect.Type, error
 // one does not ("unable to encode []interface {}{...} into binary format").
 // Deriving one element type up front keeps the slice homogeneous by
 // construction, so this stays rather than relying on the caller's data.
-func convertToTypedSlice(values []interface{}) interface{} {
+func convertToTypedSlice(values []any) any {
 	if len(values) == 0 {
 		return values
 	}

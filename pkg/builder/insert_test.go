@@ -77,7 +77,7 @@ func TestInsertQuery_ToSQL(t *testing.T) {
 					Values(user).
 					OnConflictDoUpdate(
 						[]string{"email"},
-						map[string]interface{}{"name": "John Updated"},
+						map[string]any{"name": "John Updated"},
 					)
 			},
 			wantSQL:    "INSERT INTO test_user (id, name, email, age) VALUES ($1, $2, $3, $4) ON CONFLICT (email) DO UPDATE SET name = $5",
@@ -158,7 +158,7 @@ func TestInsertQuery_Methods(t *testing.T) {
 		query := Insert[TestUser](db).
 			OnConflictDoUpdate(
 				[]string{"email"},
-				map[string]interface{}{"name": "Updated"},
+				map[string]any{"name": "Updated"},
 			)
 
 		if query.onConflict == nil {

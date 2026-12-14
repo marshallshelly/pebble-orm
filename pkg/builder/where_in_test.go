@@ -10,7 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-func buildWhere(t *testing.T, conds ...Condition) (string, []interface{}) {
+func buildWhere(t *testing.T, conds ...Condition) (string, []any) {
 	t.Helper()
 	wb := NewWhereBuilder()
 	for _, c := range conds {
@@ -40,10 +40,10 @@ func TestInBindsOneArray(t *testing.T) {
 		name    string
 		cond    Condition
 		wantSQL string
-		wantArg interface{}
+		wantArg any
 	}{
 		{"variadic scalars", In("status", "active", "suspended"), "WHERE status = ANY($1)", []string{"active", "suspended"}},
-		{"[]any", In("status", []interface{}{"active", "suspended"}), "WHERE status = ANY($1)", []string{"active", "suspended"}},
+		{"[]any", In("status", []any{"active", "suspended"}), "WHERE status = ANY($1)", []string{"active", "suspended"}},
 		{"[]string", In("status", []string{"active", "suspended"}), "WHERE status = ANY($1)", []string{"active", "suspended"}},
 		{"[]int", In("id", []int{1, 2, 3}), "WHERE id = ANY($1)", []int{1, 2, 3}},
 		{"single scalar", In("id", 7), "WHERE id = ANY($1)", []int{7}},
@@ -73,14 +73,14 @@ func TestInKeepsOneParameterPerValueOtherwise(t *testing.T) {
 		name     string
 		cond     Condition
 		wantSQL  string
-		wantArgs []interface{}
+		wantArgs []any
 	}{
-		{"int and string", In("x", 1, "a"), "WHERE x IN ($1, $2)", []interface{}{1, "a"}},
-		{"int and int64", In("x", 1, int64(2)), "WHERE x IN ($1, $2)", []interface{}{1, int64(2)}},
-		{"a nil value", In("x", "a", nil), "WHERE x IN ($1, $2)", []interface{}{"a", nil}},
-		{"uint", In("x", uint(1)), "WHERE x IN ($1)", []interface{}{uint(1)}},
-		{"named type with methods", In("x", inStringer("a")), "WHERE x IN ($1)", []interface{}{inStringer("a")}},
-		{"NotIn mixed", NotIn("x", 1, "a"), "WHERE x NOT IN ($1, $2)", []interface{}{1, "a"}},
+		{"int and string", In("x", 1, "a"), "WHERE x IN ($1, $2)", []any{1, "a"}},
+		{"int and int64", In("x", 1, int64(2)), "WHERE x IN ($1, $2)", []any{1, int64(2)}},
+		{"a nil value", In("x", "a", nil), "WHERE x IN ($1, $2)", []any{"a", nil}},
+		{"uint", In("x", uint(1)), "WHERE x IN ($1)", []any{uint(1)}},
+		{"named type with methods", In("x", inStringer("a")), "WHERE x IN ($1)", []any{inStringer("a")}},
+		{"NotIn mixed", NotIn("x", 1, "a"), "WHERE x NOT IN ($1, $2)", []any{1, "a"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -116,7 +116,7 @@ func TestInDoesNotExpandSingleValueSlices(t *testing.T) {
 }
 
 func TestEmptyInIsFalseAndEmptyNotInIsTrue(t *testing.T) {
-	var noIDs []interface{} // only []interface{} can spread into a ...interface{} parameter
+	var noIDs []any // only []interface{} can spread into a ...interface{} parameter
 
 	tests := []struct {
 		name    string

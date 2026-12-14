@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.32.1] - 2026-12-14
+
+### Changed
+
+- Signatures spell `interface{}` as `any`. The types are identical, so no
+  caller changes.
+
+### Fixed
+
+- `Set`, `SetMap` and `OnConflictDoUpdate` stored a `string` value for a
+  jsonb column as a quoted JSON string, and a `[]byte` as base64. Both are
+  now sent as JSON text, as pgx does. This was new in 1.32.0.
+- Inserting a `string` or `[]byte` jsonb field had the same problem.
+- A nullable jsonb column read into a `string` or `[]byte` field is now the
+  JSON text itself, as from pgx.
+
 ## [1.32.0] - 2026-12-07
 
 ### Added
@@ -1225,7 +1241,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - golangci-lint integration.
 - GoReleaser configuration for multi-platform releases.
 
-[unreleased]: https://github.com/marshallshelly/pebble-orm/compare/v1.32.0...HEAD
+[unreleased]: https://github.com/marshallshelly/pebble-orm/compare/v1.32.1...HEAD
+[1.32.1]: https://github.com/marshallshelly/pebble-orm/compare/v1.32.0...v1.32.1
 [1.32.0]: https://github.com/marshallshelly/pebble-orm/compare/v1.31.0...v1.32.0
 [1.31.0]: https://github.com/marshallshelly/pebble-orm/compare/v1.30.0...v1.31.0
 [1.30.0]: https://github.com/marshallshelly/pebble-orm/compare/v1.29.3...v1.30.0

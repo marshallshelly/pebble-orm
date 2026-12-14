@@ -58,7 +58,7 @@ func (w *WhereBuilder) Add(condition Condition) {
 }
 
 // Build generates the WHERE clause SQL and arguments.
-func (w *WhereBuilder) Build() (string, []interface{}, error) {
+func (w *WhereBuilder) Build() (string, []any, error) {
 	if len(w.conditions) == 0 {
 		return "", nil, nil
 	}
@@ -75,7 +75,7 @@ func (w *WhereBuilder) Build() (string, []interface{}, error) {
 // their values to args. A value appended as args[i] is placeholder
 // $(offset+i+1), so a statement builder passes every earlier argument in args
 // and an offset of 0.
-func writeConditions(sql *strings.Builder, args []interface{}, offset int, conditions []Condition) ([]interface{}, error) {
+func writeConditions(sql *strings.Builder, args []any, offset int, conditions []Condition) ([]any, error) {
 	for i, cond := range conditions {
 		if i > 0 {
 			logic := cond.Logic
@@ -114,7 +114,7 @@ func writeConditions(sql *strings.Builder, args []interface{}, offset int, condi
 }
 
 // bind appends value to args and writes its placeholder.
-func bind(sql *strings.Builder, args []interface{}, offset int, value interface{}) []interface{} {
+func bind(sql *strings.Builder, args []any, offset int, value any) []any {
 	args = append(args, value)
 	var buf [20]byte
 	sql.WriteByte('$')
@@ -123,7 +123,7 @@ func bind(sql *strings.Builder, args []interface{}, offset int, value interface{
 }
 
 // writeCondition writes one condition.
-func writeCondition(sql *strings.Builder, args []interface{}, offset int, cond Condition) ([]interface{}, error) {
+func writeCondition(sql *strings.Builder, args []any, offset int, cond Condition) ([]any, error) {
 	column := cond.Column
 	operator := cond.Operator
 	value := cond.Value
@@ -202,7 +202,7 @@ func writeCondition(sql *strings.Builder, args []interface{}, offset int, cond C
 
 	case OpBetween:
 		// Expect value to be [min, max]
-		values, ok := value.([]interface{})
+		values, ok := value.([]any)
 		if !ok || len(values) != 2 {
 			return nil, fmt.Errorf("BETWEEN operator requires [min, max] array")
 		}
@@ -247,7 +247,7 @@ func writeCondition(sql *strings.Builder, args []interface{}, offset int, cond C
 // Helper functions for building conditions
 
 // Eq creates an equality condition.
-func Eq(column string, value interface{}) Condition {
+func Eq(column string, value any) Condition {
 	return Condition{
 		Column:   column,
 		Operator: OpEqual,
@@ -257,7 +257,7 @@ func Eq(column string, value interface{}) Condition {
 }
 
 // NotEq creates a not-equal condition.
-func NotEq(column string, value interface{}) Condition {
+func NotEq(column string, value any) Condition {
 	return Condition{
 		Column:   column,
 		Operator: OpNotEqual,
@@ -267,7 +267,7 @@ func NotEq(column string, value interface{}) Condition {
 }
 
 // Gt creates a greater-than condition.
-func Gt(column string, value interface{}) Condition {
+func Gt(column string, value any) Condition {
 	return Condition{
 		Column:   column,
 		Operator: OpGreaterThan,
@@ -277,7 +277,7 @@ func Gt(column string, value interface{}) Condition {
 }
 
 // Gte creates a greater-than-or-equal condition.
-func Gte(column string, value interface{}) Condition {
+func Gte(column string, value any) Condition {
 	return Condition{
 		Column:   column,
 		Operator: OpGreaterThanOrEqual,
@@ -287,7 +287,7 @@ func Gte(column string, value interface{}) Condition {
 }
 
 // Lt creates a less-than condition.
-func Lt(column string, value interface{}) Condition {
+func Lt(column string, value any) Condition {
 	return Condition{
 		Column:   column,
 		Operator: OpLessThan,
@@ -297,7 +297,7 @@ func Lt(column string, value interface{}) Condition {
 }
 
 // Lte creates a less-than-or-equal condition.
-func Lte(column string, value interface{}) Condition {
+func Lte(column string, value any) Condition {
 	return Condition{
 		Column:   column,
 		Operator: OpLessThanOrEqual,
@@ -307,7 +307,7 @@ func Lte(column string, value interface{}) Condition {
 }
 
 // In creates an IN condition.
-func In(column string, values ...interface{}) Condition {
+func In(column string, values ...any) Condition {
 	return Condition{
 		Column:   column,
 		Operator: OpIn,
@@ -317,7 +317,7 @@ func In(column string, values ...interface{}) Condition {
 }
 
 // NotIn creates a NOT IN condition.
-func NotIn(column string, values ...interface{}) Condition {
+func NotIn(column string, values ...any) Condition {
 	return Condition{
 		Column:   column,
 		Operator: OpNotIn,
@@ -365,11 +365,11 @@ func IsNotNull(column string) Condition {
 }
 
 // Between creates a BETWEEN condition.
-func Between(column string, min, max interface{}) Condition {
+func Between(column string, min, max any) Condition {
 	return Condition{
 		Column:   column,
 		Operator: OpBetween,
-		Value:    []interface{}{min, max},
+		Value:    []any{min, max},
 		Logic:    LogicAnd,
 	}
 }
@@ -401,8 +401,8 @@ func Group(conditions ...Condition) Condition {
 //
 // A slice is NOT expanded when it represents one value: []byte (bytea), or a
 // type implementing driver.Valuer, which has declared its own encoding.
-func expandInValues(value interface{}) ([]interface{}, error) {
-	if values, ok := value.([]interface{}); ok {
+func expandInValues(value any) ([]any, error) {
+	if values, ok := value.([]any); ok {
 		if len(values) != 1 {
 			return values, nil
 		}
@@ -417,7 +417,7 @@ func expandInValues(value interface{}) ([]interface{}, error) {
 	return nil, fmt.Errorf("IN/NOT IN operator requires a slice or []interface{} value, got %T", value)
 }
 
-func expandSlice(v interface{}) ([]interface{}, bool) {
+func expandSlice(v any) ([]any, bool) {
 	if v == nil {
 		return nil, false
 	}
@@ -431,7 +431,7 @@ func expandSlice(v interface{}) ([]interface{}, bool) {
 	if rv.Type().Elem().Kind() == reflect.Uint8 {
 		return nil, false
 	}
-	out := make([]interface{}, rv.Len())
+	out := make([]any, rv.Len())
 	for i := range out {
 		out[i] = rv.Index(i).Interface()
 	}
@@ -459,7 +459,7 @@ var (
 // in any mode; one with methods (String, say) is left alone, because pgx's text
 // modes may encode it through them. Anything else, mixed types and nils keep
 // one parameter each.
-func arrayArg(values []interface{}) (interface{}, bool) {
+func arrayArg(values []any) (any, bool) {
 	var elem reflect.Type
 	for _, v := range values {
 		if v == nil {

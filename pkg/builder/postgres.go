@@ -9,7 +9,7 @@ import (
 // JSONBOperators provides JSONB-specific query building methods
 
 // JSONBContains checks if left JSONB contains right JSONB
-func JSONBContains(column string, value interface{}) Condition {
+func JSONBContains(column string, value any) Condition {
 	return Condition{
 		Column:   column,
 		Operator: "@>",
@@ -18,7 +18,7 @@ func JSONBContains(column string, value interface{}) Condition {
 }
 
 // JSONBContainedBy checks if left JSONB is contained by right JSONB
-func JSONBContainedBy(column string, value interface{}) Condition {
+func JSONBContainedBy(column string, value any) Condition {
 	return Condition{
 		Column:   column,
 		Operator: "<@",
@@ -56,7 +56,7 @@ func JSONBHasAllKeys(column string, keys []string) Condition {
 // Array Operators
 
 // ArrayContains checks if array contains value
-func ArrayContains(column string, value interface{}) Condition {
+func ArrayContains(column string, value any) Condition {
 	return Condition{
 		Column:   column,
 		Operator: "@>",
@@ -65,7 +65,7 @@ func ArrayContains(column string, value interface{}) Condition {
 }
 
 // ArrayContainedBy checks if array is contained by value
-func ArrayContainedBy(column string, value interface{}) Condition {
+func ArrayContainedBy(column string, value any) Condition {
 	return Condition{
 		Column:   column,
 		Operator: "<@",
@@ -74,7 +74,7 @@ func ArrayContainedBy(column string, value interface{}) Condition {
 }
 
 // ArrayOverlap checks if arrays have common elements
-func ArrayOverlap(column string, value interface{}) Condition {
+func ArrayOverlap(column string, value any) Condition {
 	return Condition{
 		Column:   column,
 		Operator: "&&",

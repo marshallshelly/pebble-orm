@@ -214,7 +214,7 @@ func TestConditionHelpers(t *testing.T) {
 			t.Error("Between() did not set correct operator")
 		}
 
-		values, ok := cond.Value.([]interface{})
+		values, ok := cond.Value.([]any)
 		if !ok || len(values) != 2 {
 			t.Error("Between() did not create correct value array")
 		}

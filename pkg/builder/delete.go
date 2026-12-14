@@ -23,7 +23,7 @@ func (q *DeleteQuery[T]) Returning(columns ...string) *DeleteQuery[T] {
 }
 
 // ToSQL generates the DELETE SQL and arguments.
-func (q *DeleteQuery[T]) ToSQL() (string, []interface{}, error) {
+func (q *DeleteQuery[T]) ToSQL() (string, []any, error) {
 	return buildDeleteSQL(deleteSpec{
 		table:     q.table,
 		where:     q.where,

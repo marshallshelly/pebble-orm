@@ -227,7 +227,7 @@ cards, err := builder.Select[User](db).Where(builder.Gt("age", 21)).Into[UserCar
 inserted, err := builder.Insert[User](db).Values(u).Returning("*").ExecReturning(ctx)
 n, err := builder.Insert[User](db).Values(users...).Exec(ctx)
 n, err  = builder.Insert[User](db).Values(u).
-    OnConflictDoUpdate([]string{"email"}, map[string]interface{}{"name": "Updated"}).
+    OnConflictDoUpdate([]string{"email"}, map[string]any{"name": "Updated"}).
     Exec(ctx)
 
 // UPDATE / DELETE

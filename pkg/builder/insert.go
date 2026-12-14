@@ -26,7 +26,7 @@ func (q *InsertQuery[T]) OnConflictDoNothing(columns ...string) *InsertQuery[T] 
 }
 
 // OnConflictDoUpdate adds ON CONFLICT DO UPDATE clause.
-func (q *InsertQuery[T]) OnConflictDoUpdate(columns []string, updates map[string]interface{}) *InsertQuery[T] {
+func (q *InsertQuery[T]) OnConflictDoUpdate(columns []string, updates map[string]any) *InsertQuery[T] {
 	q.onConflict = &OnConflict{
 		Columns: columns,
 		Action:  DoUpdate,
@@ -36,7 +36,7 @@ func (q *InsertQuery[T]) OnConflictDoUpdate(columns []string, updates map[string
 }
 
 // ToSQL generates the INSERT SQL and arguments.
-func (q *InsertQuery[T]) ToSQL() (string, []interface{}, error) {
+func (q *InsertQuery[T]) ToSQL() (string, []any, error) {
 	return buildInsertSQL(insertSpec{
 		table:      q.table,
 		rows:       toAnySlice(q.values),

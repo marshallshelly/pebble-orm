@@ -7,12 +7,12 @@ import (
 // Subquery represents a subquery that can be used in various parts of a SQL statement
 type Subquery struct {
 	SQL   string
-	Args  []interface{}
+	Args  []any
 	Alias string
 }
 
 // NewSubquery creates a new subquery
-func NewSubquery(sql string, args ...interface{}) *Subquery {
+func NewSubquery(sql string, args ...any) *Subquery {
 	return &Subquery{
 		SQL:  sql,
 		Args: args,
@@ -26,7 +26,7 @@ func (s *Subquery) As(alias string) *Subquery {
 }
 
 // ToSQL returns the SQL representation of the subquery
-func (s *Subquery) ToSQL() (string, []interface{}) {
+func (s *Subquery) ToSQL() (string, []any) {
 	if s.Alias != "" {
 		return fmt.Sprintf("(%s) AS %s", s.SQL, s.Alias), s.Args
 	}
@@ -205,7 +205,7 @@ type ScalarSubquery struct {
 }
 
 // NewScalarSubquery creates a new scalar subquery for use in SELECT
-func NewScalarSubquery(sql string, args ...interface{}) *ScalarSubquery {
+func NewScalarSubquery(sql string, args ...any) *ScalarSubquery {
 	return &ScalarSubquery{
 		Subquery: NewSubquery(sql, args...),
 	}

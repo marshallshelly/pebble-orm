@@ -275,7 +275,7 @@ func TestHelperFunctions_ToSnakeCase(t *testing.T) {
 func TestHelperFunctions_IsZeroValue(t *testing.T) {
 	tests := []struct {
 		name     string
-		value    interface{}
+		value    any
 		expected bool
 	}{
 		{"nil", nil, true},

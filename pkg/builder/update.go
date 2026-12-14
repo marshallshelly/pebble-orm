@@ -8,7 +8,7 @@ import (
 
 // Set sets a column value for the UPDATE. Setting a column again replaces its
 // value.
-func (q *UpdateQuery[T]) Set(column string, value interface{}) *UpdateQuery[T] {
+func (q *UpdateQuery[T]) Set(column string, value any) *UpdateQuery[T] {
 	for i := range q.sets {
 		if q.sets[i].column == column {
 			q.sets[i].value = value
@@ -21,7 +21,7 @@ func (q *UpdateQuery[T]) Set(column string, value interface{}) *UpdateQuery[T] {
 
 // SetMap sets multiple column values from a map, in key order: map order
 // would make each call a different statement text.
-func (q *UpdateQuery[T]) SetMap(values map[string]interface{}) *UpdateQuery[T] {
+func (q *UpdateQuery[T]) SetMap(values map[string]any) *UpdateQuery[T] {
 	for _, column := range slices.Sorted(maps.Keys(values)) {
 		q.Set(column, values[column])
 	}
@@ -47,7 +47,7 @@ func (q *UpdateQuery[T]) Returning(columns ...string) *UpdateQuery[T] {
 }
 
 // ToSQL generates the UPDATE SQL and arguments.
-func (q *UpdateQuery[T]) ToSQL() (string, []interface{}, error) {
+func (q *UpdateQuery[T]) ToSQL() (string, []any, error) {
 	return buildUpdateSQL(updateSpec{
 		table:     q.table,
 		sets:      q.sets,

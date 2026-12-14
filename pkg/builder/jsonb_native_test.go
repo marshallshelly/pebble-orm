@@ -36,9 +36,9 @@ type DocumentWithJSONBSlice struct {
 
 // table_name: document_with_jsonb_map
 type DocumentWithJSONBMap struct {
-	ID    int                    `po:"id,primaryKey,serial"`
-	Title string                 `po:"title,varchar(255),notNull"`
-	Data  map[string]interface{} `po:"data,jsonb"` // Generic map
+	ID    int            `po:"id,primaryKey,serial"`
+	Title string         `po:"title,varchar(255),notNull"`
+	Data  map[string]any `po:"data,jsonb"` // Generic map
 }
 
 // Helper to setup test DB
@@ -293,7 +293,7 @@ func TestJSONBNativeMapScanning(t *testing.T) {
 	t.Run("insert and select JSONB map", func(t *testing.T) {
 		doc := DocumentWithJSONBMap{
 			Title: "Configuration",
-			Data: map[string]interface{}{
+			Data: map[string]any{
 				"timeout":  30,
 				"enabled":  true,
 				"hostname": "localhost",
@@ -351,7 +351,7 @@ func TestJSONBNativeMapScanning(t *testing.T) {
 
 // ActivityTasks is a type alias that does NOT implement driver.Valuer or sql.Scanner
 // Pebble ORM should handle marshaling/unmarshaling automatically
-type ActivityTasks map[string]interface{}
+type ActivityTasks map[string]any
 
 // table_name: client_activity_groups_test
 type ClientActivityGroupTest struct {
@@ -394,7 +394,7 @@ func TestJSONBNativeCustomTypeAlias(t *testing.T) {
 			"Assist with washing":  true,
 			"Assist with dressing": true,
 			"Assist with grooming": true,
-			"Apply creams/lotions": map[string]interface{}{
+			"Apply creams/lotions": map[string]any{
 				"required": true,
 				"notes":    "Use hypoallergenic products",
 			},
@@ -461,7 +461,7 @@ func TestJSONBNativeCustomTypeAlias(t *testing.T) {
 		}
 
 		// Verify nested object was preserved
-		creamsTask, ok := (*retrieved.Tasks)["Apply creams/lotions"].(map[string]interface{})
+		creamsTask, ok := (*retrieved.Tasks)["Apply creams/lotions"].(map[string]any)
 		if !ok {
 			t.Errorf("expected 'Apply creams/lotions' to be a map")
 		} else {
@@ -475,18 +475,18 @@ func TestJSONBNativeCustomTypeAlias(t *testing.T) {
 		// Test inserting multiple groups (like wecare-server does)
 		groups := []struct {
 			name  string
-			tasks map[string]interface{}
+			tasks map[string]any
 		}{
 			{
 				name: "Medication Management",
-				tasks: map[string]interface{}{
+				tasks: map[string]any{
 					"Prompt client to take medication":      true,
 					"Assist with medication administration": true,
 				},
 			},
 			{
 				name: "Mobility Assistance",
-				tasks: map[string]interface{}{
+				tasks: map[string]any{
 					"Assist with getting out of bed": true,
 					"Assist with transfers":          true,
 				},

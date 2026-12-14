@@ -207,9 +207,7 @@ func (app *App) createUser(c *fiber.Ctx) error {
 		MarketingConsent: req.MarketingConsent,
 		AnalyticsConsent: req.AnalyticsConsent,
 		ProcessingBasis:  req.ProcessingBasis,
-		GDPRMetadata: models.GDPRMetadata{
-			CreatedBy: &createdBy,
-		},
+		CreatedBy:        &createdBy,
 	}
 
 	if user.Role == "" {
@@ -540,14 +538,12 @@ func (app *App) createDocument(c *fiber.Ctx) error {
 	}
 
 	document := models.Document{
-		TenantID: tenantID,
-		Title:    req.Title,
-		Content:  req.Content,
-		OwnerID:  req.OwnerID,
-		IsPublic: req.IsPublic,
-		GDPRMetadata: models.GDPRMetadata{
-			CreatedBy: &createdBy,
-		},
+		TenantID:  tenantID,
+		Title:     req.Title,
+		Content:   req.Content,
+		OwnerID:   req.OwnerID,
+		IsPublic:  req.IsPublic,
+		CreatedBy: &createdBy,
 	}
 
 	documents, err := builder.Insert[models.Document](app.db).

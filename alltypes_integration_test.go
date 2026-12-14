@@ -4,6 +4,8 @@ package pebbleorm_test
 
 import (
 	"context"
+	"encoding/json"
+	"encoding/json/jsontext"
 	"fmt"
 	"math/big"
 	"net"
@@ -333,6 +335,10 @@ func typeCases() []tc {
 		tcase[m.TJSON]("json", m.Doc{Name: "n", Tags: []string{"a", "b"}}, m.Doc{}, `{"name":"n","tags":["a","b"]}`, `{"name":"","tags":null}`).noeq(),
 		tcase[m.TJSONB]("jsonb (struct)", m.Doc{Name: "n", Tags: []string{"a", "b"}}, m.Doc{}, `{"name": "n", "tags": ["a", "b"]}`, `{"name": "", "tags": null}`).textEq(),
 		tcase[m.TJSONBMap]("jsonb (map)", map[string]any{"k": float64(1), "nested": map[string]any{"x": true}}, map[string]any{}, `{"k": 1, "nested": {"x": true}}`, "{}").textEq(),
+		tcase[m.TJSONBString]("jsonb (string)", `{"a": 1}`, `[1, "x"]`, `{"a": 1}`, `[1, "x"]`),
+		tcase[m.TJSONBBytes]("jsonb ([]byte)", []byte(`{"a": 1}`), []byte(`[1, "x"]`), `{"a": 1}`, `[1, "x"]`).textEq(),
+		tcase[m.TJSONBRaw]("jsonb (json.RawMessage)", json.RawMessage(`{"a": 1}`), json.RawMessage(`[1, "x"]`), `{"a": 1}`, `[1, "x"]`).textEq(),
+		tcase[m.TJSONBJSONText]("jsonb (jsontext.Value)", jsontext.Value(`{"a": 1}`), jsontext.Value(`[1, "x"]`), `{"a": 1}`, `[1, "x"]`).textEq(),
 		tcase[m.TJsonpath]("jsonpath", "$.a[*] ? (@ > 1)", "$", `$."a"[*]?(@ > 1)`, "$").want(`$."a"[*]?(@ > 1)`, "$").noeq(),
 		tcase[m.TTextArr]("text[]", []string{"a,b", `q"uote`, "NULL", ""}, []string{}, `{"a,b","q\"uote","NULL",""}`, "{}"),
 		tcase[m.TIntArr]("integer[]", []int32{1, -2}, []int32{}, "{1,-2}", "{}"),

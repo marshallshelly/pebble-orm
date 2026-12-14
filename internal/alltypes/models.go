@@ -3,6 +3,8 @@
 package alltypes
 
 import (
+	"encoding/json"
+	"encoding/json/jsontext"
 	"net"
 	"net/netip"
 	"time"
@@ -321,6 +323,36 @@ type TJSONBMap struct {
 	ID int64           `po:"id,primaryKey,bigserial"`
 	V  map[string]any  `po:"v,jsonb,notNull"`
 	N  *map[string]any `po:"n,jsonb"`
+}
+
+// The four Go types pgx treats as JSON text that is already encoded.
+
+// table_name: t_jsonb_string
+type TJSONBString struct {
+	ID int64   `po:"id,primaryKey,bigserial"`
+	V  string  `po:"v,jsonb,notNull"`
+	N  *string `po:"n,jsonb"`
+}
+
+// table_name: t_jsonb_bytes
+type TJSONBBytes struct {
+	ID int64   `po:"id,primaryKey,bigserial"`
+	V  []byte  `po:"v,jsonb,notNull"`
+	N  *[]byte `po:"n,jsonb"`
+}
+
+// table_name: t_jsonb_raw
+type TJSONBRaw struct {
+	ID int64            `po:"id,primaryKey,bigserial"`
+	V  json.RawMessage  `po:"v,jsonb,notNull"`
+	N  *json.RawMessage `po:"n,jsonb"`
+}
+
+// table_name: t_jsonb_jsontext
+type TJSONBJSONText struct {
+	ID int64           `po:"id,primaryKey,bigserial"`
+	V  jsontext.Value  `po:"v,jsonb,notNull"`
+	N  *jsontext.Value `po:"n,jsonb"`
 }
 
 // table_name: t_jsonpath

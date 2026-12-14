@@ -1,10 +1,12 @@
 package builder
 
 import (
+	"bytes"
 	"database/sql/driver"
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"unsafe"
@@ -22,9 +24,9 @@ type rowScanner struct {
 	table      *schema.TableMetadata
 	structType reflect.Type
 	fields     []scanField
-	targets    []interface{}
-	discard    interface{}
-	key        interface{} // when set, receives result column 0
+	targets    []any
+	discard    any
+	key        any // when set, receives result column 0
 }
 
 // scanField is where one result column goes in the struct.
@@ -38,7 +40,7 @@ func newRowScanner(table *schema.TableMetadata) *rowScanner {
 }
 
 // scan reads the current row into dest, a pointer to a struct.
-func (s *rowScanner) scan(rows pgx.Rows, dest interface{}) error {
+func (s *rowScanner) scan(rows pgx.Rows, dest any) error {
 	destValue := reflect.ValueOf(dest)
 	if destValue.Kind() != reflect.Pointer {
 		return fmt.Errorf("dest must be a pointer to struct")
@@ -110,15 +112,15 @@ func (s *rowScanner) plan(rows pgx.Rows, t reflect.Type) {
 		if info[c].index == nil {
 			continue
 		}
-		for i := len(fieldDescriptions) - 1; i >= 0; i-- {
-			if fieldDescriptions[i].Name == col.Name {
+		for i, fieldDescription := range slices.Backward(fieldDescriptions) {
+			if fieldDescription.Name == col.Name {
 				s.fields = append(s.fields, scanField{position: i, fieldInfo: info[c]})
 				break
 			}
 		}
 	}
 
-	s.targets = make([]interface{}, len(fieldDescriptions))
+	s.targets = make([]any, len(fieldDescriptions))
 	for i := range s.targets {
 		s.targets[i] = &s.discard
 	}
@@ -161,7 +163,7 @@ type jsonbScanTarget struct {
 }
 
 // Scan implements sql.Scanner for intermediate JSONB scanning.
-func (j *jsonbScanTarget) Scan(value interface{}) error {
+func (j *jsonbScanTarget) Scan(value any) error {
 	if value == nil {
 		return nil
 	}
@@ -182,20 +184,32 @@ func (j *jsonbScanTarget) Scan(value interface{}) error {
 	return nil
 }
 
+var (
+	stringType = reflect.TypeFor[string]()
+	bytesType  = reflect.TypeFor[[]byte]()
+)
+
 // unmarshalIntoField unmarshals the scanned JSON data into the target field.
 func (j *jsonbScanTarget) unmarshalIntoField() error {
 	if j.data == nil {
 		return nil
 	}
 
-	// Create a new instance of the target type
-	targetPtr := j.field.Addr().Interface()
-	return json.Unmarshal(j.data, targetPtr)
+	// As pgx's JSONCodec: a string or []byte gets the JSON text itself.
+	switch j.field.Type() {
+	case stringType:
+		j.field.SetString(string(j.data))
+		return nil
+	case bytesType:
+		j.field.SetBytes(bytes.Clone(j.data))
+		return nil
+	}
+	return json.Unmarshal(j.data, j.field.Addr().Interface())
 }
 
 // implementsScanner checks if a type implements sql.Scanner.
 func implementsScanner(t reflect.Type) bool {
-	scannerType := reflect.TypeOf((*interface{ Scan(interface{}) error })(nil)).Elem()
+	scannerType := reflect.TypeOf((*interface{ Scan(any) error })(nil)).Elem()
 
 	// Check the type itself
 	if t.Implements(scannerType) {
@@ -255,8 +269,8 @@ type eface struct{ typ, data unsafe.Pointer }
 
 // fieldPointer returns the field at base+offset as an interface{} holding a
 // pointer whose type word is ptrType.
-func fieldPointer(ptrType, base unsafe.Pointer, offset uintptr) interface{} {
-	var p interface{}
+func fieldPointer(ptrType, base unsafe.Pointer, offset uintptr) any {
+	var p any
 	e := (*eface)(unsafe.Pointer(&p))
 	e.typ, e.data = ptrType, unsafe.Add(base, offset)
 	return p
@@ -322,18 +336,18 @@ func fieldPlan(table *schema.TableMetadata, t reflect.Type) []fieldInfo {
 
 // structToValues converts a struct to the column names and values an INSERT
 // of it sets; see insertColumns and insertValues.
-func structToValues(model interface{}, table *schema.TableMetadata, skipPrimaryKey bool) ([]string, []interface{}, error) {
+func structToValues(model any, table *schema.TableMetadata, skipPrimaryKey bool) ([]string, []any, error) {
 	modelValue := reflect.Indirect(reflect.ValueOf(model))
 	if modelValue.Kind() != reflect.Struct {
 		return nil, nil, fmt.Errorf("model must be a struct")
 	}
 	info := fieldPlan(table, modelValue.Type())
-	values := make([]interface{}, len(table.Columns))
+	values := make([]any, len(table.Columns))
 	if err := insertValues(modelValue, table, info, insertColumns(table, info, skipPrimaryKey), values); err != nil {
 		return nil, nil, err
 	}
 	var columns []string
-	var set []interface{}
+	var set []any
 	for c, v := range values {
 		if v != unset {
 			columns = append(columns, table.Columns[c].Name)
@@ -361,7 +375,7 @@ func insertColumns(table *schema.TableMetadata, info []fieldInfo, skipPrimaryKey
 // is left out when its column has a default, an identity or a sequence: that
 // lets a plain `ID string` with default(gen_random_uuid()) work without a
 // pointer. JSONB values are marshalled.
-func insertValues(model reflect.Value, table *schema.TableMetadata, info []fieldInfo, insertable []bool, values []interface{}) error {
+func insertValues(model reflect.Value, table *schema.TableMetadata, info []fieldInfo, insertable []bool, values []any) error {
 	for c, col := range table.Columns {
 		values[c] = unset
 		if !insertable[c] {
@@ -382,7 +396,7 @@ func insertValues(model reflect.Value, table *schema.TableMetadata, info []field
 
 // columnValue returns the value to bind for a single column, marshaling JSONB
 // columns whose type does not implement driver.Valuer.
-func columnValue(col schema.ColumnMetadata, value interface{}) (interface{}, error) {
+func columnValue(col schema.ColumnMetadata, value any) (any, error) {
 	if col.IsJSONB && !implementsValuer(reflect.TypeOf(value)) {
 		jsonBytes, err := marshalJSONB(value)
 		if err != nil {
@@ -417,28 +431,38 @@ func uuidSlice(v reflect.Value) ([]pgtype.UUID, bool) {
 	return ids, true
 }
 
-// marshalJSONB marshals a value for a JSONB column. Returns string because
-// pgx correctly handles string->jsonb conversion, while []byte might be
-// incorrectly encoded as bytea. Nil values (and nil pointers/interfaces)
-// return nil so they are stored as SQL NULL, not an empty string, which
-// PostgreSQL rejects as invalid JSON.
-func marshalJSONB(value interface{}) (interface{}, error) {
-	if value == nil {
-		return nil, nil
-	}
-
-	// A nil pointer, interface, slice or map is SQL NULL, not the JSON null
-	// that json.Marshal would make of it.
+// marshalJSONB prepares a value for a JSONB column the way pgx's JSONCodec
+// does, so it also works in exec and simple_protocol modes, where pgx doesn't
+// know the column is JSON. A string or []byte (named or not, unless it has its
+// own MarshalJSON) is JSON text already and goes as is; anything else is
+// marshalled. The result is a string: a []byte would be sent as bytea. A nil
+// pointer, interface, slice or map is SQL NULL, not JSON null.
+func marshalJSONB(value any) (any, error) {
 	v := reflect.ValueOf(value)
 	switch v.Kind() {
-	case reflect.Pointer, reflect.Interface:
+	case reflect.Invalid:
+		return nil, nil
+	case reflect.Pointer, reflect.Interface, reflect.Slice, reflect.Map:
 		if v.IsNil() {
 			return nil, nil
 		}
-		value = v.Elem().Interface()
-	case reflect.Slice, reflect.Map:
-		if v.IsNil() {
-			return nil, nil
+	}
+	switch x := value.(type) {
+	case string:
+		return x, nil
+	case []byte:
+		return string(x), nil
+	case json.RawMessage:
+		return string(x), nil
+	case json.Marshaler:
+	default:
+		switch {
+		case v.Kind() == reflect.Pointer:
+			return marshalJSONB(v.Elem().Interface())
+		case v.Kind() == reflect.String:
+			return v.String(), nil
+		case v.Kind() == reflect.Slice && v.Type().Elem().Kind() == reflect.Uint8:
+			return string(v.Bytes()), nil
 		}
 	}
 

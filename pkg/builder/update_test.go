@@ -64,7 +64,7 @@ func TestUpdateQuery_ToSQL(t *testing.T) {
 			name: "update with SetMap",
 			setupQuery: func() *UpdateQuery[TestUser] {
 				return Update[TestUser](db).
-					SetMap(map[string]interface{}{
+					SetMap(map[string]any{
 						"name": "John",
 						"age":  30,
 					}).
@@ -129,7 +129,7 @@ func TestUpdateQuery_Methods(t *testing.T) {
 	})
 
 	t.Run("SetMap method", func(t *testing.T) {
-		query := Update[TestUser](db).SetMap(map[string]interface{}{
+		query := Update[TestUser](db).SetMap(map[string]any{
 			"name": "John",
 			"age":  30,
 		})
