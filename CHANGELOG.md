@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `make test-integration` passes `-tags=integration`. Without it the target
+  compiled none of the integration test files and ran nothing.
+
 ## [1.32.1] - 2026-12-14
 
 ### Changed

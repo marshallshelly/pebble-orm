@@ -31,7 +31,7 @@ test-unit:
 
 test-integration:
 	@echo "Running integration tests..."
-	@go test -v -race -run Integration ./...
+	@go test -v -race -tags=integration ./...
 
 test-coverage:
 	@echo "Running tests with coverage..."
